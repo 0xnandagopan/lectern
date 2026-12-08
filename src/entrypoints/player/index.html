@@ -4,9 +4,83 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Lectern player</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fdfaf3;
+        --fg: #222;
+        --muted: #6b6b6b;
+        --accent: #b7791f;
+        --button: #fff;
+        --border: #e2dccd;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #23211d;
+          --fg: #eee;
+          --muted: #a8a29a;
+          --accent: #f6c453;
+          --button: #2f2c27;
+          --border: #4a453c;
+        }
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--fg);
+        font: 13px/1.3 system-ui, sans-serif;
+      }
+      #player {
+        box-sizing: border-box;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+      #label {
+        flex: 1;
+        min-width: 0;
+      }
+      #label strong {
+        display: block;
+        color: var(--accent);
+      }
+      #status {
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      button {
+        min-width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        border: 1px solid var(--border);
+        background: var(--button);
+        color: var(--fg);
+        font: inherit;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+    </style>
   </head>
   <body>
-    <!-- Placeholder. The mini-player and playback engine come later. -->
-    <main id="player">Lectern player</main>
+    <main id="player" aria-label="Lectern player">
+      <div id="label">
+        <strong>Lectern</strong>
+        <span id="status" role="status">Connecting…</span>
+      </div>
+      <button id="play" type="button" disabled>Play</button>
+      <button id="stop" type="button" disabled>Stop</button>
+    </main>
+    <script type="module" src="./main.ts"></script>
   </body>
 </html>
