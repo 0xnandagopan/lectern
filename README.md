@@ -4,4 +4,30 @@ Lectern is a Chrome and Firefox extension that reads web articles and essays alo
 
 It uses your own API keys for providers such as ElevenLabs, Google Gemini TTS and Cartesia. If you have no key, it falls back to the browser's built-in speech.
 
-**Status:** Spec / pre-build. There is no code yet.
+**Status:** M0 (spike) in progress. The extension builds for Chrome and Firefox and injects a placeholder content script. It doesn't read anything aloud yet. See [references/roadmap.md](references/roadmap.md).
+
+## Develop
+
+You need Node 22.12 or later. Firefox builds target Firefox 140 or later.
+
+```sh
+npm install                 # also runs `wxt prepare` to generate types
+npm run build               # Chrome  → .output/chrome-mv3
+npm run build:firefox       # Firefox → .output/firefox-mv3
+npm run dev                 # Chrome with hot reload (needs a display)
+```
+
+To try a build, load `.output/chrome-mv3` from `chrome://extensions` (Developer mode, Load unpacked), or `.output/firefox-mv3/manifest.json` from `about:debugging` in Firefox. Click the toolbar button on any page to inject the content script.
+
+Checks:
+
+```sh
+npm run typecheck           # tsc --noEmit
+npm test                    # Vitest unit tests
+npm run lint:firefox        # web-ext lint on the Firefox build
+npm run test:e2e            # builds, then runs headless Chromium and Firefox
+```
+
+`test:e2e` needs Playwright's Chromium (`npx playwright install chromium`) and a Firefox 140+ binary in `LECTERN_FIREFOX_BIN`. [tests/e2e/README.md](tests/e2e/README.md) explains the setup.
+
+Specs and plans live in [references/](references/). Agent workflow rules are in [AGENTS.md](AGENTS.md).
