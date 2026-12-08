@@ -1,0 +1,30 @@
+# --- Machine-local agent environment (absolute paths for this box) ---
+.claude/settings.local.json
+.worktrees/
+
+# --- Build output (WXT) ---
+node_modules/
+.output/
+.wxt/
+dist/
+*.zip
+*.xpi
+web-ext-artifacts/
+
+# --- Tests / evidence ---
+coverage/
+playwright-report/
+test-results/
+.artifacts/
+
+# --- Local env and secrets ---
+.env
+.env.*
+!.env.example
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
