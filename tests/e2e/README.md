@@ -9,7 +9,8 @@ source ~/.config/lectern/headless-env.sh   # on the shared dev VM
 npm run test:e2e
 ```
 
-Screenshots and console logs land in `.artifacts/e2e/`, which git ignores.
+Screenshots, console logs and the spike probe results (`<browser>-spike.json`,
+`<browser>-player.json`) land in `.artifacts/e2e/`, which git ignores.
 
 ## Browsers
 
@@ -26,7 +27,7 @@ can't load extensions. `launchFirefox()` starts `$LECTERN_FIREFOX_BIN` (Firefox
 refuses to navigate to extension URLs, so `extensionUrl` is Chromium only.
 
 Both launchers return an `ExtensionSession` whose pages share one small API
-(`goto`, `waitForSelector`, `evaluate`, `screenshot`). `evaluate` runs in the
+(`goto`, `waitForSelector`, `evaluate`, `screenshot`, `click`). `evaluate` runs in the
 page's main world. It can't see content-script variables, so the content script
 reports its state through attributes on `<html>`.
 
@@ -40,17 +41,43 @@ clicks the toolbar button. Headless browsers have no toolbar to click.
 `wxt.config.ts` adds one manifest entry:
 
 ```json
+"host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
 "content_scripts": [{
-  "matches": ["http://127.0.0.1/*"],
+  "matches": ["http://127.0.0.1/*", "http://localhost/*"],
   "js": ["content-scripts/content.js"],
   "run_at": "document_idle"
 }]
 ```
 
 Match patterns ignore the port, so the script runs on every page the fixture
-server serves and nowhere else. The production builds never get this entry.
-`manifest.e2e.test.ts` checks both production manifests for it, and for any
-host permissions, on every run.
+server serves and nowhere else. `localhost` is the same server reached as a
+second top-level site, for the storage partitioning probe. The host
+permissions stand in for the activeTab grant a toolbar click gives; Chrome's
+`scripting.insertCSS` needs them. The production builds never get these
+entries. `manifest.e2e.test.ts` checks both production manifests for them on
+every run, and checks that the e2e hooks are not in the production bundles.
+
+## Driving the player from a test
+
+The e2e build's content script also installs a test bridge
+(`src/shared/player/e2e-hooks.ts`). Tests send commands with
+`command(page, {...})` from `support/player.ts`, which dispatches a
+`lectern-e2e` event on `document`, and read the session state from
+`data-lectern-*` attributes on `<html>` (`src/shared/player/page-attributes.ts`).
+`frameProbe()` runs a spike probe inside the player frame and returns its
+JSON result. `clickInFrame()` clicks an element inside the frame with a real
+mouse click, which counts as a user gesture in the frame.
+
+Two driver quirks matter for the spike probes:
+
+- Playwright and Puppeteer both give the page a user gesture whenever they
+  evaluate script in it (`userGesture: true` and `userActivation: true`). To
+  measure autoplay with no gesture at all, load the page with
+  `?lectern-autoprobe=audio`, wait, and only then read the result.
+- Both drivers turn third-party storage partitioning off (Playwright disables
+  Chromium's `ThirdPartyStoragePartitioning` feature; Puppeteer's Firefox
+  profile sets `cookieBehavior` 0). Launch with
+  `{ storagePartitioning: true }` to get the shipped behaviour.
 
 ## Fixture pages
 
