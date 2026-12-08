@@ -93,7 +93,7 @@
 - **Playback element:** one `HTMLAudioElement` per chunk (or a `MediaSource` with a `SourceBuffer` for streamed MP3 where supported), with `preservesPitch = true`.
 - **Prefetch:** keep **N = 2** chunks ahead synthesized and decoded. On skip or seek, `AbortController.abort()` any in-flight requests that are no longer needed.
 - **Seamless join:** start the next chunk's element on the `ended` event, or slightly before it by scheduling against `currentTime` near the end, to stay under 150 ms (NFR-2). If gaps are audible on some providers, switch to WebAudio (`AudioBufferSourceNode` scheduled on one `AudioContext` clock, time-stretch only at 1×). This is a spike decision.
-- **Raw PCM providers** (e.g. Gemini returns 24 kHz PCM ⚠︎ verify): wrap it in a WAV header in memory and treat it as a regular blob.
+- **Raw PCM providers** (per the docs, M0: Gemini streams 24 kHz 16-bit mono PCM and returns WAV for unary calls; Cartesia SSE and WebSocket return only raw PCM): wrap it in a WAV header in memory and treat it as a regular blob.
 - **Speed:** use `audio.playbackRate`. Timings are in media time, so the sync engine reads `currentTime` and doesn't need to rescale.
 - **Web Speech driver:** calls `speechSynthesis.speak()` per sentence, uses `boundary` events (`charIndex`, `charLength`) as word timings, and falls back to estimation if no events fire. Speed is set through `utterance.rate`.
 - **Autoplay policy ⚠︎:** the frame is created after a toolbar click, which may not count as a user gesture inside the frame. If playback is blocked, the first play requires one click on the mini-player's Play button. Later playback in the session is allowed. Verify in M0 on both browsers.
@@ -112,7 +112,7 @@ The player frame owns the clock. It does a binary search on `audio.currentTime` 
 
 ### 5.2 Timing sources, best first
 1. **Provider timestamps.**
-   - ElevenLabs gives character alignment: group it into words using the shared word segmentation, then align provider characters to source characters, using `alignment` and checking it against `normalized_alignment` ⚠︎.
+   - ElevenLabs gives character alignment: map `alignment` (the input text, one entry per code point) to source characters, group it into words using the shared word segmentation, then correct words around expanded numbers with `normalized_alignment`. See [spike-findings.md](spike-findings.md#q4-elevenlabs-alignment-to-source-text).
    - Cartesia gives word timestamps directly: match them to source words with a greedy, normalised-token match.
 2. **Web Speech `boundary` events.**
 3. **Estimation**, for untimed providers:

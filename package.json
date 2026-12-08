@@ -17,7 +17,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "npm run build && npm run build:firefox && npm run build:e2e && vitest run --config vitest.e2e.config.ts",
-    "lint:firefox": "web-ext lint --source-dir .output/firefox-mv3"
+    "lint:firefox": "web-ext lint --source-dir .output/firefox-mv3",
+    "spike:elevenlabs": "node scripts/spike/elevenlabs.ts",
+    "spike:elevenlabs:cors": "node scripts/spike/elevenlabs-cors.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
