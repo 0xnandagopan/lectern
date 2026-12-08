@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Debouncing Input Without Losing Keystrokes</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body { font: 16px/1.6 system-ui, sans-serif; margin: 0; color: #1b1f24; }
+      .docs-nav { background: #0d1117; color: #c9d1d9; padding: 0.75rem 1.5rem; }
+      .docs-nav a { color: #58a6ff; }
+      article { max-width: 46rem; margin: 2rem auto; padding: 0 1.5rem; }
+      pre { background: #f6f8fa; padding: 1rem; overflow-x: auto; }
+      code { font-family: ui-monospace, monospace; font-size: 0.9em; }
+      table { border-collapse: collapse; margin: 1rem 0; }
+      th, td { border: 1px solid #d0d7de; padding: 0.4rem 0.75rem; }
+      .copy-button { float: right; font-size: 0.8rem; }
+    </style>
+  </head>
+  <body>
+    <nav class="docs-nav">
+      <a href="#">Docs</a> / <a href="#">Guides</a> / <a href="#">Forms</a>
+    </nav>
+
+    <article>
+      <h1>Debouncing Input Without Losing Keystrokes</h1>
+
+      <p>
+        A search box that sends a request on every keystroke wastes bandwidth and
+        makes the results flicker. The usual fix is to debounce the handler, i.e.
+        wait until the user pauses for about 300 ms before sending anything. Done
+        carelessly, though, debouncing drops the last few characters someone typed.
+      </p>
+
+      <h2>The naive version</h2>
+
+      <p>
+        Most tutorials wrap the handler in a <code>setTimeout</code> and clear the
+        previous timer each time. It looks like this:
+      </p>
+
+      <div class="highlight">
+        <button class="copy-button">Copy</button>
+        <pre><code class="language-js">function debounce(fn, wait) {
+  let timer;
+  return (...args) =&gt; {
+    clearTimeout(timer);
+    timer = setTimeout(() =&gt; fn(...args), wait);
+  };
+}</code></pre>
+      </div>
+
+      <p>
+        This works until the component unmounts while a timer is pending. The
+        callback then fires against stale state, and the final query is lost.
+        Version 2.3.1 of our form library shipped with exactly this bug.
+      </p>
+
+      <h2>What a safe debounce needs</h2>
+
+      <ul>
+        <li>A way to flush the pending call immediately, e.g. when the form submits.</li>
+        <li>A way to cancel it when the component goes away.</li>
+        <li>The latest arguments, not the ones captured when the timer started.</li>
+      </ul>
+
+      <p>Wire it up in three steps:</p>
+
+      <ol>
+        <li>Create the debounced function once, outside the render path.</li>
+        <li>Call <code>flush()</code> from the submit handler.</li>
+        <li>Call <code>cancel()</code> in the cleanup function</li>
+      </ol>
+
+      <pre><code>const search = debounce(runQuery, 300);
+form.addEventListener('submit', () =&gt; search.flush());</code></pre>
+
+      <h2>Choosing the delay</h2>
+
+      <p>
+        The right wait depends on how expensive the request is. These are the
+        values we settled on after testing with 40 users:
+      </p>
+
+      <table>
+        <thead>
+          <tr><th>Input</th><th>Delay</th><th>Why</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Search box</td><td>300 ms</td><td>Feels instant, cuts requests by 80%</td></tr>
+          <tr><td>Address lookup</td><td>500 ms</td><td>Paid API, so fewer calls</td></tr>
+          <tr><td>Autosave</td><td>2 s</td><td>Typing bursts are long</td></tr>
+        </tbody>
+      </table>
+
+      <p>
+        Whatever you pick, test it with a fast typist and a slow network at the
+        same time. That is where lost keystrokes show up first.
+      </p>
+    </article>
+
+    <footer>
+      <p>Was this page helpful? <a href="#">Yes</a> · <a href="#">No</a></p>
+      <p>Edit this page on GitHub. Last updated 2 days ago.</p>
+    </footer>
+  </body>
+</html>

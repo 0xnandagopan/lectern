@@ -29,5 +29,8 @@
     "vitest": "5.1.2",
     "web-ext": "10.9.0",
     "wxt": "0.21.5"
+  },
+  "dependencies": {
+    "@mozilla/readability": "0.6.0"
   }
 }
