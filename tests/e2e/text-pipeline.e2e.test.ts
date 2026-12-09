@@ -45,8 +45,11 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s text pipeline', (browser
   });
 
   afterAll(async () => {
-    await session?.close('text-pipeline');
-    await server?.close();
+    try {
+      await session?.close('text-pipeline');
+    } finally {
+      await server?.close();
+    }
   });
 
   it.each(Object.keys(EXPECTED))('extracts and segments %s', async (fixture) => {
