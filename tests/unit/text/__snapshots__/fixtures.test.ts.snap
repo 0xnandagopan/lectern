@@ -1,0 +1,213 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`fixture blog-with-noise > extracts the article and matches the snapshot 1`] = `
+{
+  "blockKinds": [
+    "heading",
+    "paragraph",
+  ],
+  "chunks": [
+    "0-1 (46 chars)",
+    "1-7 (503 chars)",
+    "7-16 (578 chars)",
+    "16-24 (610 chars)",
+    "24-29 (303 chars)",
+  ],
+  "extraction": {
+    "droppedChars": 0,
+    "droppedTextNodes": 0,
+    "probablyReaderable": true,
+    "source": "readability",
+    "title": "What I Learned From a Year of Balcony Tomatoes · Small Plot Notes",
+  },
+  "firstSentences": [
+    "What I Learned From a Year of Balcony Tomatoes",
+    "Posted on March 3 by Priya · 7 comments",
+    "Last spring I bought four tomato seedlings for $12.99 and a sack of compost that weighed more than I did.",
+    "My balcony faces west, gets about six hours of sun, and is three floors above a bus stop.",
+    "None of that sounded promising.",
+  ],
+  "headings": [
+    "What I Learned From a Year of Balcony Tomatoes",
+    "Pots matter more than seeds",
+    "Feeding and pruning",
+    "Would I do it again?",
+  ],
+  "rangeMismatches": [],
+  "sentenceCount": 29,
+  "skipped": [
+    "hidden: Sponsored link tracking id 88231.",
+  ],
+  "wordCount": 337,
+}
+`;
+
+exports[`fixture essay-footnotes > extracts the article and matches the snapshot 1`] = `
+{
+  "blockKinds": [
+    "heading",
+    "paragraph",
+    "quote",
+    "footnote",
+  ],
+  "chunks": [
+    "0-1 (17 chars)",
+    "1-9 (782 chars)",
+    "9-26 (1077 chars)",
+    "26-29 (191 chars)",
+  ],
+  "extraction": {
+    "droppedChars": 0,
+    "droppedTextNodes": 0,
+    "probablyReaderable": true,
+    "source": "readability",
+    "title": "On Walking Slowly",
+  },
+  "firstSentences": [
+    "On Walking Slowly",
+    "In the 1850s, a man could walk from one end of a town to the other in about forty minutes, and most people did so twice a day.",
+    "Prof. Hanley estimates that the average city dweller then covered 4.2 km on foot daily.",
+    "Today the figure is closer to half that, i.e. about 2 km, and much of it happens between a desk and a car park.",
+    "I don’t think the loss is mainly about fitness.",
+  ],
+  "headings": [
+    "On Walking Slowly",
+    "The speed of noticing",
+    "Notes",
+  ],
+  "rangeMismatches": [],
+  "sentenceCount": 29,
+  "skipped": [
+    "footnote-marker: 1",
+    "footnote-marker: 2",
+    "caption: The road out of town, photographed at walking pace.",
+    "footnote-marker: ↩︎",
+    "footnote-marker: ↩︎",
+  ],
+  "wordCount": 349,
+}
+`;
+
+exports[`fixture news-ja > extracts the article and matches the snapshot 1`] = `
+{
+  "blockKinds": [
+    "heading",
+    "paragraph",
+  ],
+  "chunks": [
+    "0-1 (21 chars)",
+    "1-8 (226 chars)",
+    "8-20 (326 chars)",
+  ],
+  "extraction": {
+    "droppedChars": 0,
+    "droppedTextNodes": 0,
+    "probablyReaderable": true,
+    "source": "readability",
+    "title": "商店街に小さな図書館が開館　空き店舗を活用",
+  },
+  "firstSentences": [
+    "商店街に小さな図書館が開館 空き店舗を活用",
+    "2026年12月8日 10:30",
+    "駅前の商店街で八日、空き店舗を改装した小さな図書館が開館した。",
+    "蔵書はおよそ三千冊で、すべて地域の住民から寄贈されたものだという。",
+    "開館初日には、午前中だけで百二十人が訪れた。",
+  ],
+  "headings": [
+    "商店街に小さな図書館が開館 空き店舗を活用",
+    "子どもの居場所にも",
+  ],
+  "rangeMismatches": [
+    "館内には子ども向けの絵本えほんコーナーも設けた。",
+  ],
+  "sentenceCount": 20,
+  "skipped": [],
+  "wordCount": 298,
+}
+`;
+
+exports[`fixture simple-article > extracts the article and matches the snapshot 1`] = `
+{
+  "blockKinds": [
+    "heading",
+    "paragraph",
+    "quote",
+  ],
+  "chunks": [
+    "0-1 (32 chars)",
+    "1-4 (230 chars)",
+    "4-9 (318 chars)",
+    "9-13 (210 chars)",
+  ],
+  "extraction": {
+    "droppedChars": 0,
+    "droppedTextNodes": 0,
+    "probablyReaderable": true,
+    "source": "readability",
+    "title": "The Quiet Craft of Reading Aloud",
+  },
+  "firstSentences": [
+    "The Quiet Craft of Reading Aloud",
+    "Reading aloud is older than silent reading.",
+    "For most of history, a page was something you heard, not something you scanned.",
+    "Monks read under their breath, and letters were read to the people they were addressed to.",
+    "Why the ear still matters",
+  ],
+  "headings": [
+    "The Quiet Craft of Reading Aloud",
+    "Why the ear still matters",
+    "Following along",
+  ],
+  "rangeMismatches": [],
+  "sentenceCount": 13,
+  "skipped": [
+    "caption: Figure 1. A caption that is skipped unless the reader turns ",
+  ],
+  "wordCount": 138,
+}
+`;
+
+exports[`fixture technical-post > extracts the article and matches the snapshot 1`] = `
+{
+  "blockKinds": [
+    "heading",
+    "paragraph",
+    "list-item",
+  ],
+  "chunks": [
+    "0-1 (42 chars)",
+    "1-4 (321 chars)",
+    "4-10 (363 chars)",
+    "10-18 (387 chars)",
+    "18-23 (291 chars)",
+  ],
+  "extraction": {
+    "droppedChars": 0,
+    "droppedTextNodes": 0,
+    "probablyReaderable": true,
+    "source": "readability",
+    "title": "Debouncing Input Without Losing Keystrokes",
+  },
+  "firstSentences": [
+    "Debouncing Input Without Losing Keystrokes",
+    "A search box that sends a request on every keystroke wastes bandwidth and makes the results flicker.",
+    "The usual fix is to debounce the handler, i.e. wait until the user pauses for about 300 ms before sending anything.",
+    "Done carelessly, though, debouncing drops the last few characters someone typed.",
+    "The naive version",
+  ],
+  "headings": [
+    "Debouncing Input Without Losing Keystrokes",
+    "The naive version",
+    "What a safe debounce needs",
+    "Choosing the delay",
+  ],
+  "rangeMismatches": [],
+  "sentenceCount": 23,
+  "skipped": [
+    "code: function debounce(fn, wait) { let timer; return (...args) =>",
+    "code: const search = debounce(runQuery, 300); form.addEventListene",
+    "table: InputDelayWhy Search box300 msFeels instant, cuts requests b",
+  ],
+  "wordCount": 227,
+}
+`;

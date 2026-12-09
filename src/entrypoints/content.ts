@@ -9,5 +9,10 @@ export default defineContentScript({
   noScriptStartedPostMessage: true,
   main() {
     markPage(document);
+    // Test-only: the e2e build reports the text pipeline's output to tests.
+    // Production builds drop this branch and the module it loads.
+    if (import.meta.env.MODE === 'e2e') {
+      void import('@/shared/text/e2e-probe').then(({ reportReadingModel }) => reportReadingModel(document));
+    }
   },
 });
