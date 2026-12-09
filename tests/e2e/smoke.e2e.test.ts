@@ -21,8 +21,11 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s smoke', (browserName) =>
   });
 
   afterAll(async () => {
-    await session?.close('smoke');
-    await server?.close();
+    try {
+      await session?.close('smoke');
+    } finally {
+      await server?.close();
+    }
   });
 
   it('runs the content script on a fixture article', async () => {

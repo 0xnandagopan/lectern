@@ -29,8 +29,15 @@ export async function startFixtureServer(rootDir: string): Promise<FixtureServer
   const root = path.resolve(rootDir);
 
   const server = createServer(async (req, res) => {
-    const { pathname } = new URL(req.url ?? '/', 'http://127.0.0.1');
-    const filePath = path.resolve(root, `.${decodeURIComponent(pathname)}`);
+    let filePath: string;
+    try {
+      const { pathname } = new URL(req.url ?? '/', 'http://127.0.0.1');
+      filePath = path.resolve(root, `.${decodeURIComponent(pathname)}`);
+    } catch {
+      // A malformed escape such as `100%.png` gets a 400, not a hung request.
+      res.writeHead(400).end();
+      return;
+    }
     if (!filePath.startsWith(root + path.sep)) {
       res.writeHead(403).end();
       return;

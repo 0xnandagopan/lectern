@@ -46,6 +46,29 @@ async function writeLog(name: string, logs: string[]): Promise<void> {
   await writeFile(await artifactPath(name), `${logs.join('\n')}\n`);
 }
 
+/** Runs `setup`; if it throws, closes the half-started browser and rethrows. */
+async function closeOnError<T>(close: () => Promise<unknown>, setup: () => Promise<T>): Promise<T> {
+  try {
+    return await setup();
+  } catch (error) {
+    await close().catch(() => {});
+    throw error;
+  }
+}
+
+/** Saves the log, then closes the browser even if saving failed. */
+async function saveLogAndClose(
+  logName: string,
+  logs: string[],
+  close: () => Promise<unknown>,
+): Promise<void> {
+  try {
+    await writeLog(logName, logs);
+  } finally {
+    await close();
+  }
+}
+
 /**
  * Playwright's bundled Chromium with the unpacked extension loaded.
  * Playwright passes --no-sandbox by default (`chromiumSandbox: false`).
@@ -63,10 +86,15 @@ export async function launchChromium(extensionDir: string): Promise<ExtensionSes
   const logs: string[] = [];
   context.on('console', (msg) => logs.push(`[${msg.type()}] ${msg.text()}`));
 
-  const worker =
-    context.serviceWorkers()[0] ??
-    (await context.waitForEvent('serviceworker', { timeout: LAUNCH_TIMEOUT_MS }));
-  const extensionId = new URL(worker.url()).host;
+  const extensionId = await closeOnError(
+    () => context.close(),
+    async () => {
+      const worker =
+        context.serviceWorkers()[0] ??
+        (await context.waitForEvent('serviceworker', { timeout: LAUNCH_TIMEOUT_MS }));
+      return new URL(worker.url()).host;
+    },
+  );
 
   return {
     browserName: 'chromium',
@@ -83,10 +111,7 @@ export async function launchChromium(extensionDir: string): Promise<ExtensionSes
         screenshot: async (file) => void (await page.screenshot({ path: file })),
       };
     },
-    close: async (logName) => {
-      await writeLog(`chromium-${logName}.log`, logs);
-      await context.close();
-    },
+    close: (logName) => saveLogAndClose(`chromium-${logName}.log`, logs, () => context.close()),
   };
 }
 
@@ -109,7 +134,10 @@ export async function launchFirefox(extensionDir: string): Promise<ExtensionSess
     enableExtensions: true,
     timeout: LAUNCH_TIMEOUT_MS,
   });
-  const extension = await browser.installExtension(extensionDir);
+  const extension = await closeOnError(
+    () => browser.close(),
+    () => browser.installExtension(extensionDir),
+  );
   const logs: string[] = [];
 
   return {
@@ -127,10 +155,7 @@ export async function launchFirefox(extensionDir: string): Promise<ExtensionSess
         screenshot: async (file) => void (await page.screenshot({ path: file })),
       };
     },
-    close: async (logName) => {
-      await writeLog(`firefox-${logName}.log`, logs);
-      await browser.close();
-    },
+    close: (logName) => saveLogAndClose(`firefox-${logName}.log`, logs, () => browser.close()),
   };
 }
 
