@@ -26,7 +26,8 @@ const FIREFOX_ANDROID_MIN_VERSION = '142.0';
  * See tests/e2e/README.md.
  */
 const E2E_MODE = 'e2e';
-const E2E_CONTENT_SCRIPT_MATCHES = ['http://127.0.0.1/*'];
+// localhost gives a second top-level site for the storage partitioning probe.
+const E2E_CONTENT_SCRIPT_MATCHES = ['http://127.0.0.1/*', 'http://localhost/*'];
 
 export default defineConfig({
   srcDir: 'src',
@@ -39,6 +40,9 @@ export default defineConfig({
       description:
         'Reads web articles aloud and highlights each sentence as it is spoken.',
       permissions: ['activeTab', 'scripting', 'storage'],
+      // Requested at runtime when the user enables a provider
+      // (architecture.md §8). The player frame calls the provider API.
+      optional_host_permissions: ['https://api.elevenlabs.io/*'],
       action: { default_title: 'Read this page with Lectern' },
       web_accessible_resources: [
         {
@@ -65,6 +69,9 @@ export default defineConfig({
     }
 
     if (mode === E2E_MODE) {
+      // Stands in for the activeTab grant a toolbar click gives. Chrome's
+      // scripting.insertCSS needs it; content_scripts matches don't count.
+      manifest.host_permissions = E2E_CONTENT_SCRIPT_MATCHES;
       manifest.content_scripts = [
         {
           matches: E2E_CONTENT_SCRIPT_MATCHES,

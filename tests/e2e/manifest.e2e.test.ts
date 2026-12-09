@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CHROME_BUILD, CHROME_E2E_BUILD, FIREFOX_BUILD, FIREFOX_E2E_BUILD } from './support/paths';
@@ -18,8 +18,22 @@ describe.each(Object.entries(PRODUCTION_BUILDS))('%s production manifest', (brow
     expect(manifest.permissions).toEqual(['activeTab', 'scripting', 'storage']);
     expect(manifest).not.toHaveProperty('content_scripts');
     expect(manifest).not.toHaveProperty('host_permissions');
-    expect(manifest).not.toHaveProperty('optional_host_permissions');
+    // Provider hosts are optional and requested at runtime (architecture.md §8).
+    expect(manifest.optional_host_permissions).toEqual(['https://api.elevenlabs.io/*']);
     expect(manifest).toHaveProperty('action');
+  });
+
+  it('leaves the e2e hooks and spike probes out of the bundles', async () => {
+    const content = await readFile(path.join(dir, 'content-scripts/content.js'), 'utf8');
+    const chunks = path.join(dir, 'chunks');
+    const player = (await readdir(chunks)).filter((f) => f.startsWith('player-'));
+    const playerCode = await Promise.all(player.map((f) => readFile(path.join(chunks, f), 'utf8')));
+
+    expect(player).toHaveLength(1);
+    for (const code of [content, ...playerCode]) {
+      expect(code).not.toContain('lectern-e2e');
+      expect(code).not.toContain('lectern-autoprobe');
+    }
   });
 
   it('ships the content script file that the background injects', async () => {
@@ -57,13 +71,16 @@ describe('firefox production manifest', () => {
 describe.each(Object.entries(E2E_BUILDS))('%s e2e manifest', (_browser, dir) => {
   it('declares the content script for the local fixture server only', async () => {
     const manifest = await readManifest(dir);
+    const fixtureHosts = ['http://127.0.0.1/*', 'http://localhost/*'];
 
     expect(manifest.content_scripts).toEqual([
       {
-        matches: ['http://127.0.0.1/*'],
+        matches: fixtureHosts,
         js: ['content-scripts/content.js'],
         run_at: 'document_idle',
       },
     ]);
+    // Stands in for activeTab, which needs a toolbar click.
+    expect(manifest.host_permissions).toEqual(fixtureHosts);
   });
 });

@@ -1,0 +1,267 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SentenceEngine } from '@/shared/player/engine';
+import type { FrameToPage } from '@/shared/player/protocol';
+import {
+  TimerSpeaker,
+  WebSpeechSpeaker,
+  pickVoice,
+  wordLengthAt,
+  type SpeakCallbacks,
+  type SentenceSpeaker,
+} from '@/shared/player/speakers';
+
+/** Speaker that the test drives by hand. */
+class ManualSpeaker implements SentenceSpeaker {
+  calls: string[] = [];
+  current: SpeakCallbacks | null = null;
+  speak(text: string, cb: SpeakCallbacks) {
+    this.calls.push(text);
+    this.current = cb;
+  }
+  cancel() {
+    this.current = null;
+  }
+  /** Starts and finishes the current sentence. */
+  finish() {
+    const cb = this.current!;
+    cb.onStart();
+    cb.onEnd();
+  }
+}
+
+function setup(sentences = ['One.', 'Two.', 'Three.']) {
+  const events: FrameToPage[] = [];
+  const speaker = new ManualSpeaker();
+  const engine = new SentenceEngine((m) => events.push(m), () => speaker);
+  engine.load({ sentences, driver: 'timer', lang: 'en' });
+  return { engine, speaker, events };
+}
+
+describe('SentenceEngine', () => {
+  it('speaks every sentence in order, then ends', () => {
+    const { engine, speaker, events } = setup();
+    engine.play();
+    speaker.finish();
+    speaker.finish();
+    speaker.finish();
+
+    expect(speaker.calls).toEqual(['One.', 'Two.', 'Three.']);
+    expect(events).toEqual([
+      { type: 'state', state: 'playing' },
+      { type: 'sentence-start', index: 0 },
+      { type: 'sentence-start', index: 1 },
+      { type: 'sentence-start', index: 2 },
+      { type: 'state', state: 'ended' },
+      { type: 'ended' },
+    ]);
+  });
+
+  it('forwards word boundaries with the sentence index', () => {
+    const { engine, speaker, events } = setup();
+    engine.play();
+    speaker.current!.onStart();
+    speaker.current!.onBoundary(0, 3);
+    expect(events.at(-1)).toEqual({ type: 'word-boundary', index: 0, charIndex: 0, charLength: 3 });
+  });
+
+  it('pauses and restarts the current sentence on play', () => {
+    const { engine, speaker, events } = setup();
+    engine.play();
+    speaker.finish();
+    engine.pause();
+    expect(engine.state).toBe('paused');
+    expect(speaker.current).toBeNull();
+
+    engine.play();
+    expect(speaker.calls).toEqual(['One.', 'Two.', 'Two.']);
+    expect(events.filter((e) => e.type === 'state').map((e) => e.state)).toEqual([
+      'playing',
+      'paused',
+      'playing',
+    ]);
+  });
+
+  it('stops back to the first sentence', () => {
+    const { engine, speaker } = setup();
+    engine.play();
+    speaker.finish();
+    engine.stop();
+    expect(engine.state).toBe('idle');
+    expect(engine.index).toBe(0);
+    engine.play();
+    expect(speaker.calls.at(-1)).toBe('One.');
+  });
+
+  it('replays from the start after it ends', () => {
+    const { engine, speaker } = setup(['Only.']);
+    engine.play();
+    speaker.finish();
+    expect(engine.state).toBe('ended');
+    engine.play();
+    expect(speaker.calls).toEqual(['Only.', 'Only.']);
+  });
+
+  it('reports speaker errors and recovers on the next play', () => {
+    const { engine, speaker, events } = setup();
+    engine.play();
+    speaker.current!.onError('speech-timeout', 'no start');
+    expect(events.slice(-2)).toEqual([
+      { type: 'error', code: 'speech-timeout', message: 'no start' },
+      { type: 'state', state: 'error' },
+    ]);
+    engine.play();
+    expect(engine.state).toBe('playing');
+  });
+
+  it('errors when nothing is loaded or the driver is missing', () => {
+    const events: FrameToPage[] = [];
+    const engine = new SentenceEngine((m) => events.push(m), () => null);
+    engine.play();
+    expect(events[0]).toMatchObject({ type: 'error', code: 'not-loaded' });
+    engine.load({ sentences: ['A.'], driver: 'webspeech', lang: 'en' });
+    expect(events).toContainEqual(expect.objectContaining({ code: 'speech-unsupported' }));
+  });
+});
+
+describe('TimerSpeaker', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('paces start, word boundaries and end by length', () => {
+    const log: string[] = [];
+    const speaker = new TimerSpeaker({ msPerChar: 10 });
+    speaker.speak('Hi there.', {
+      onStart: () => log.push('start'),
+      onBoundary: (i, n) => log.push(`word ${i}+${n}`),
+      onEnd: () => log.push('end'),
+      onError: () => log.push('error'),
+    });
+    vi.advanceTimersByTime(50);
+    expect(log).toEqual(['start', 'word 0+2', 'word 3+5']);
+    vi.advanceTimersByTime(50);
+    expect(log.at(-1)).toBe('end');
+  });
+
+  it('fires nothing after cancel', () => {
+    const onEnd = vi.fn();
+    const speaker = new TimerSpeaker({ msPerChar: 10 });
+    speaker.speak('Hello.', { onStart: vi.fn(), onBoundary: vi.fn(), onEnd, onError: vi.fn() });
+    speaker.cancel();
+    vi.runAllTimers();
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+});
+
+/** Minimal speechSynthesis with utterances the test fires events on. */
+function fakeSpeech(voices: Partial<SpeechSynthesisVoice>[] = []) {
+  class Utterance extends EventTarget {
+    lang = '';
+    rate = 1;
+    voice: SpeechSynthesisVoice | null = null;
+    constructor(public text: string) {
+      super();
+    }
+  }
+  const spoken: Utterance[] = [];
+  const synth = {
+    getVoices: () => voices as SpeechSynthesisVoice[],
+    speak: vi.fn((u: Utterance) => void spoken.push(u)),
+    cancel: vi.fn(),
+  };
+  const fire = (u: Utterance, type: string, init: Record<string, unknown> = {}) =>
+    u.dispatchEvent(Object.assign(new Event(type), init));
+  return {
+    synth: synth as unknown as SpeechSynthesis,
+    Utterance: Utterance as unknown as typeof SpeechSynthesisUtterance,
+    spoken,
+    fire,
+    raw: synth,
+  };
+}
+
+function recorder() {
+  const log: string[] = [];
+  const cb: SpeakCallbacks = {
+    onStart: () => log.push('start'),
+    onBoundary: (i, n) => log.push(`word ${i}+${n}`),
+    onEnd: () => log.push('end'),
+    onError: (code, message) => log.push(`${code} ${message}`),
+  };
+  return { log, cb };
+}
+
+describe('WebSpeechSpeaker', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('maps utterance events and picks a matching voice', () => {
+    const speech = fakeSpeech([
+      { name: 'Fr', lang: 'fr-FR', default: true },
+      { name: 'En', lang: 'en-GB', default: false },
+    ]);
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en' });
+    const { log, cb } = recorder();
+    speaker.speak('Hello world.', cb);
+    const [u] = speech.spoken;
+
+    expect(u!.voice?.name).toBe('En');
+    speech.fire(u!, 'start');
+    speech.fire(u!, 'boundary', { name: 'word', charIndex: 6, charLength: 0 });
+    speech.fire(u!, 'end');
+    expect(log).toEqual(['start', 'word 6+5', 'end']);
+  });
+
+  it('ignores events from a cancelled utterance', () => {
+    const speech = fakeSpeech();
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en' });
+    const { log, cb } = recorder();
+    speaker.speak('One.', cb);
+    const [u] = speech.spoken;
+    speech.fire(u!, 'start');
+    speaker.cancel();
+    speech.fire(u!, 'error', { error: 'interrupted' });
+    speech.fire(u!, 'end');
+
+    expect(speech.raw.cancel).toHaveBeenCalledTimes(1);
+    expect(log).toEqual(['start']);
+  });
+
+  it('reports a timeout when speech never starts', () => {
+    const speech = fakeSpeech();
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, {
+      lang: 'en',
+      startTimeoutMs: 1000,
+    });
+    const { log, cb } = recorder();
+    speaker.speak('One.', cb);
+    vi.advanceTimersByTime(1000);
+    expect(log).toEqual(['speech-timeout speechSynthesis did not start']);
+  });
+
+  it('reports engine errors such as synthesis-failed', () => {
+    const speech = fakeSpeech();
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en' });
+    const { log, cb } = recorder();
+    speaker.speak('One.', cb);
+    speech.fire(speech.spoken[0]!, 'error', { error: 'synthesis-failed' });
+    vi.advanceTimersByTime(10_000);
+    expect(log).toEqual(['speech-error synthesis-failed']);
+  });
+});
+
+describe('speaker helpers', () => {
+  it('prefers the default voice for the language', () => {
+    const voices = [
+      { name: 'A', lang: 'en-US', default: false },
+      { name: 'B', lang: 'en_GB', default: true },
+    ] as SpeechSynthesisVoice[];
+    expect(pickVoice(voices, 'en-US')?.name).toBe('B');
+    expect(pickVoice(voices, 'de')).toBeNull();
+  });
+
+  it('measures the word at an index without trailing punctuation', () => {
+    expect(wordLengthAt('Hello, world.', 0)).toBe(5);
+    expect(wordLengthAt('Hello, world.', 7)).toBe(5);
+    expect(wordLengthAt('Hello', 9)).toBe(0);
+  });
+});

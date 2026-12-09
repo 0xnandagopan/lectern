@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <title>Partition probe (web)</title>
+  </head>
+  <body>
+    <!--
+      Control for the storage partitioning probe. ?mode=write&token=T stores T
+      in localStorage; ?mode=read reads it. The result goes to the parent
+      window when framed, and to <html data-result> either way.
+    -->
+    <script>
+      const params = new URLSearchParams(location.search);
+      const key = 'lectern-partition-control';
+      if (params.get('mode') === 'write') localStorage.setItem(key, params.get('token') ?? '');
+      const value = localStorage.getItem(key);
+      document.documentElement.dataset.result = JSON.stringify({ value });
+      if (parent !== window) parent.postMessage({ partitionControl: value }, '*');
+    </script>
+  </body>
+</html>
