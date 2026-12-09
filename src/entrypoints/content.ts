@@ -13,9 +13,11 @@ export default defineContentScript({
     const { firstRun } = markPage(document);
     if (!firstRun) return;
     // Test-only: the e2e build reports the text pipeline's output to tests.
-    // Production builds drop this branch and the module it loads.
+    // Production builds drop this branch and the module it loads. It runs
+    // before the player mounts so it reads the page without Lectern's own UI.
     if (import.meta.env.MODE === 'e2e') {
-      void import('@/shared/text/e2e-probe').then(({ reportReadingModel }) => reportReadingModel(document));
+      const { reportReadingModel } = await import('@/shared/text/e2e-probe');
+      reportReadingModel(document);
     }
     const session = await startPageSession(document);
     // Let the next toolbar click try again.

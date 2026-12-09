@@ -2,20 +2,22 @@
  * Test-only probe. The content script loads it only in the `--mode e2e`
  * build. It runs the text pipeline on the page and reports the result through
  * attributes on `<html>`, because tests can't read content-script variables.
+ * Every name uses the `data-lectern-text-` prefix so it can't collide with the
+ * player's page attributes (src/shared/player/page-attributes.ts).
  */
 import { buildReadingModel } from './index';
 
 export const TEXT_PROBE_ATTRIBUTES = {
   status: 'data-lectern-text-status',
   source: 'data-lectern-text-source',
-  sentenceCount: 'data-lectern-sentence-count',
-  wordCount: 'data-lectern-word-count',
-  chunkCount: 'data-lectern-chunk-count',
-  firstSentence: 'data-lectern-first-sentence',
+  sentenceCount: 'data-lectern-text-sentence-count',
+  wordCount: 'data-lectern-text-word-count',
+  chunkCount: 'data-lectern-text-chunk-count',
+  firstSentence: 'data-lectern-text-first-sentence',
   /** "true" when `rangeFor` on the first sentence gives back its exact text. */
-  firstRangeMatches: 'data-lectern-first-range-matches',
+  firstRangeMatches: 'data-lectern-text-first-range-matches',
   /** Sentences whose range text differs from the sentence text. */
-  rangeMismatches: 'data-lectern-range-mismatches',
+  rangeMismatches: 'data-lectern-text-range-mismatches',
   error: 'data-lectern-text-error',
 } as const;
 
