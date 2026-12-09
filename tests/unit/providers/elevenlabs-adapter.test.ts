@@ -8,7 +8,7 @@ import {
   parseTimestampStream,
 } from '@/shared/providers/elevenlabs/api';
 import { DEFAULT_MODEL_ID, MissingKeyError, createElevenLabsProvider } from '@/shared/providers/elevenlabs/adapter';
-import { bundledTagCatalog, tagPrefix, toModels, toVoice } from '@/shared/providers/elevenlabs/catalog';
+import { MAX_TAG_PREFIX_CHARS, bundledTagCatalog, tagPrefix, toModels, toVoice } from '@/shared/providers/elevenlabs/catalog';
 import { alignmentFixture, modelsFixture, voicesFixture } from './fixtures';
 
 const KEY = 'test-key-not-real';
@@ -104,10 +104,11 @@ describe('catalog mapping', () => {
       'eleven_flash_v2',
     ]);
     const byId = Object.fromEntries(models.map((m) => [m.id, m]));
-    expect(byId.eleven_v4).toMatchObject({ maxCharsPerRequest: 100000, costMultiplier: 1, supportsStyles: true, supportsSpeed: false });
+    // Models that read tags keep MAX_TAG_PREFIX_CHARS free for the tag.
+    expect(byId.eleven_v4).toMatchObject({ maxCharsPerRequest: 99900, costMultiplier: 1, supportsStyles: true, supportsSpeed: false });
     expect(byId.eleven_v4_turbo).toMatchObject({ costMultiplier: 0.5, supportsStyles: true, supportsSpeed: false });
     expect(byId.eleven_flash_v2_5).toMatchObject({ maxCharsPerRequest: 40000, costMultiplier: 0.5, supportsStyles: false, supportsSpeed: true });
-    expect(byId.eleven_v3!.maxCharsPerRequest).toBe(5000);
+    expect(byId.eleven_v3!.maxCharsPerRequest).toBe(4900);
   });
 
   it('bundles audio tags as suggestions for v3 and v4', () => {
@@ -122,6 +123,15 @@ describe('catalog mapping', () => {
     expect(tagPrefix('eleven_v4', { freeform: 'slow and suspenseful' })).toBe('[slow and suspenseful] ');
     expect(tagPrefix('eleven_v4', {})).toBe('');
     expect(tagPrefix('eleven_flash_v2_5', { optionId: '[whispers]' })).toBe('');
+  });
+
+  it('caps the tag so it fits in the room the limits leave', () => {
+    const longest = 'x'.repeat(MAX_TAG_PREFIX_CHARS - 3); // "[" + text + "]" + " "
+    expect(tagPrefix('eleven_v3', { freeform: longest })).toHaveLength(MAX_TAG_PREFIX_CHARS);
+    expect(() => tagPrefix('eleven_v3', { freeform: `${longest}x` })).toThrow(RangeError);
+    for (const o of bundledTagCatalog().options) {
+      expect(tagPrefix('eleven_v4', { optionId: o.id }).length).toBeLessThanOrEqual(MAX_TAG_PREFIX_CHARS);
+    }
   });
 });
 
@@ -180,6 +190,34 @@ describe('createElevenLabsProvider', () => {
       voice_settings: { speed: 1.1 },
     });
     expect(await r.timings).toBeNull();
+  });
+
+  it('a chunk at the advertised limit plus the longest tag fits eleven_v3 (5,000 chars)', async () => {
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => new Response('', { status: 200 }));
+    const p = provider(fetchImpl);
+    await p.synthesize({
+      text: 'a'.repeat(p.capabilities.maxCharsPerRequest),
+      voiceId: 'v',
+      modelId: 'eleven_v3',
+      style: { freeform: 'x'.repeat(MAX_TAG_PREFIX_CHARS - 3) },
+      signal: new AbortController().signal,
+    });
+    const sent = JSON.parse(fetchImpl.mock.calls[0]![1]!.body as string).text as string;
+    const v3 = modelsFixture().find((m) => m.model_id === 'eleven_v3')!;
+    expect(sent.length).toBe(v3.maximum_text_length_per_request);
+  });
+
+  it('rejects an over-long style tag before calling the API', async () => {
+    const fetchImpl = vi.fn();
+    const err = provider(fetchImpl).synthesize({
+      text: 'Hi.',
+      voiceId: 'v',
+      modelId: 'eleven_v4',
+      style: { freeform: 'x'.repeat(MAX_TAG_PREFIX_CHARS) },
+      signal: new AbortController().signal,
+    });
+    await expect(err).rejects.toBeInstanceOf(RangeError);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('uses the default model when none is given', async () => {
@@ -272,7 +310,7 @@ describe('createElevenLabsProvider', () => {
       timing: 'char',
       streaming: true,
       styleKind: 'tags',
-      maxCharsPerRequest: 5000,
+      maxCharsPerRequest: 4900,
       requiresHostPermission: ['https://api.elevenlabs.io/*'],
     });
   });

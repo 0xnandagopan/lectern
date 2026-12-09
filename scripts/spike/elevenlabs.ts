@@ -12,7 +12,7 @@
  * text and timing arrays, audio byte counts and an allowlist of response
  * headers, never audio or request headers.
  *
- * A ledger caps synthesized text at BUDGET_CHARS across all runs.
+ * scripts/spike/ledger.ts caps synthesized text at BUDGET_CHARS across all runs.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -32,14 +32,13 @@ import {
   postStreamWithTimestamps,
   postWithTimestamps,
 } from '../../src/shared/providers/elevenlabs/api.ts';
+import { BUDGET_CHARS, readLedger, reserve } from './ledger.ts';
 import { type WordTiming, mapAlignment, marksForRequest, refineWithNormalized } from '../../src/shared/providers/elevenlabs/alignment.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const OUT = path.join(ROOT, '.artifacts/spike/elevenlabs');
 const PROBES_DIR = path.join(OUT, 'probes');
-const LEDGER = path.join(OUT, 'ledger.json');
 const FIXTURES = path.join(ROOT, 'tests/fixtures/elevenlabs');
-const BUDGET_CHARS = 3000;
 
 /** George, a premade voice. Premade ids are public, so fixtures may name it. */
 const VOICE_ID = 'JBFqnCBsd6RMkjVDRZzb';
@@ -75,6 +74,8 @@ const PROBES: Probe[] = [
   { id: 'misc', note: 'date, time, units, version, whitespace runs, newline', text: 'Version 2.0 shipped 12/08/2026 at 10:30 PM.\n\nIt was  50°F outside.', model: FLASH, stream: true, fixture: true },
   { id: 'numbers-norm-on', note: 'numbers with apply_text_normalization=on', text: 'It cost $1,234.50, up 12.5% on 2026’s 3rd quarter.', model: FLASH, stream: true, normalization: 'on', fixture: true },
   { id: 'numbers-nonstream', note: 'non-stream /with-timestamps, same text', text: 'It cost $1,234.50, up 12.5% on 2026’s 3rd quarter.', model: FLASH, stream: false, fixture: true },
+  { id: 'repeat-after-number', note: 'word repeated right after an expanded number, normalization=on', text: 'I bought 100 one-dollar bills.', model: FLASH, stream: true, normalization: 'on', fixture: true },
+  { id: 'repeat-before-number', note: 'word repeated right before an expanded number, normalization=on', text: 'Only one 100-page report.', model: FLASH, stream: true, normalization: 'on', fixture: true },
   { id: 'v4-tag', note: 'eleven_v4 with an audio tag', text: '[whispers] Dr. Lee paid $1,234.50 today.', model: 'eleven_v4', stream: true, fixture: true },
   { id: 'v4turbo-tag', note: 'eleven_v4_turbo with an audio tag', text: '[excited] Dr. Lee paid $1,234.50 today.', model: 'eleven_v4_turbo', stream: true, fixture: true },
   { id: 'v3-tag', note: 'eleven_v3 with an audio tag', text: '[sighs] Dr. Lee paid $1,234.50 today.', model: 'eleven_v3', stream: true, fixture: true },
@@ -112,11 +113,6 @@ function readKey(): string | null {
     if (m?.[1]) return m[1].replace(/^["']|["']$/g, '').trim() || null;
   }
   return null;
-}
-
-function readLedger(): { chars: number; calls: Array<{ id: string; chars: number; at: string }> } {
-  if (!existsSync(LEDGER)) return { chars: 0, calls: [] };
-  return JSON.parse(readFileSync(LEDGER, 'utf8'));
 }
 
 function pickHeaders(res: Response): Record<string, string> {
@@ -299,16 +295,16 @@ async function main(): Promise<void> {
   }
 
   console.log('\n# Timestamp probes');
-  const ledger = readLedger();
   for (const probe of probes) {
     const file = path.join(PROBES_DIR, `${probe.id}.json`);
     let rec: Recording;
     if (!fresh && existsSync(file)) {
       rec = JSON.parse(readFileSync(file, 'utf8'));
     } else {
-      const cost = probe.text.length;
-      if (ledger.chars + cost > BUDGET_CHARS) {
-        console.log(`\n## ${probe.id}: skipped, would exceed the ${BUDGET_CHARS}-char budget (${ledger.chars} spent)`);
+      // Reserve before sending, so an interrupted or overlapping run still counts it.
+      const budget = reserve(probe.id, probe.text.length);
+      if (!budget.ok) {
+        console.log(`\n## ${probe.id}: skipped, would exceed the ${BUDGET_CHARS}-char budget (${budget.spent} spent)`);
         continue;
       }
       try {
@@ -316,11 +312,6 @@ async function main(): Promise<void> {
       } catch (e) {
         console.log(`\n## ${probe.id}: ${(e as Error).message}`);
         continue;
-      } finally {
-        // Count the attempt: a failed request may still be billed.
-        ledger.chars += cost;
-        ledger.calls.push({ id: probe.id, chars: cost, at: new Date().toISOString() });
-        writeFileSync(LEDGER, JSON.stringify(ledger, null, 2));
       }
       writeFileSync(file, JSON.stringify(rec, null, 2));
     }
@@ -339,7 +330,7 @@ async function main(): Promise<void> {
       );
     }
   }
-  console.log(`\nCharacters sent for synthesis across all runs: ${ledger.chars} of ${BUDGET_CHARS}`);
+  console.log(`\nCharacters sent for synthesis across all runs: ${readLedger().chars} of ${BUDGET_CHARS}`);
 }
 
 main().catch((e: unknown) => {

@@ -2,18 +2,18 @@
 
 [Roadmap M0](roadmap.md#m0--spike-prove-the-hard-parts) asks six questions. This file has the ElevenLabs spike's answers to question 4 and question 6, plus what it saw for question 3 on ElevenLabs. The other M0 spikes add their own sections.
 
-How the ElevenLabs answers were produced: `npm run spike:elevenlabs` and `npm run spike:elevenlabs:cors` on 2026-12-08, with the premade voice George (`JBFqnCBsd6RMkjVDRZzb`) and a restricted API key. The probes synthesized 914 characters in total. The recordings are in `tests/fixtures/elevenlabs/` (text and timing arrays only).
+How the ElevenLabs answers were produced: `npm run spike:elevenlabs` and `npm run spike:elevenlabs:cors` on 2026-12-08 and 2026-12-09, with the premade voice George (`JBFqnCBsd6RMkjVDRZzb`) and a restricted API key. The probes synthesized 969 characters in total. The recordings are in `tests/fixtures/elevenlabs/` (text and timing arrays only).
 
 ## Q4. ElevenLabs alignment to source text
 
-Map `alignment`, not `normalized_alignment`. In all 14 probes, across five models, `alignment.characters` joined back together is exactly the text we sent. The only subtlety is that entries are Unicode code points, not UTF-16 units. `normalized_alignment` is the text as ElevenLabs' front end rewrote it, and its offsets don't line up with the input. It is still useful for one thing: fixing word times around numbers when text normalization is forced on.
+Map `alignment`, not `normalized_alignment`. In all 16 probes, across five models, `alignment.characters` joined back together is exactly the text we sent. The only subtlety is that entries are Unicode code points, not UTF-16 units. `normalized_alignment` is the text as ElevenLabs' front end rewrote it, and its offsets don't line up with the input. It is still useful for one thing: fixing word times around numbers when text normalization is forced on.
 
 What the probes showed:
 
 1. One `alignment` entry per code point. `🎉` is one entry that covers two UTF-16 units, and `👏🏽` is two entries (the hand and the skin-tone modifier). A mapper that treats entry *i* as string offset *i* is three units off after that line's emoji. `mapAlignment` walks the entries and advances by each entry's `.length`.
 2. Tokens the voice expands keep their original characters, and the spoken time is spread over them. `$1,234.50` covers 2.1 s on Flash, which is long enough for "one thousand two hundred thirty-four dollars and fifty cents". The `$` gets its own short slot right before the digits.
 3. Audio tags count as text. On v3, v4 and v4 Turbo, `[whispers] Dr. Lee…` comes back with `[`, `w`, `h`, … timed at the start of the audio (v4: 0.03 to 0.05 s; v3's `[sighs]`: 0.04 to 0.32 s, which is the sigh itself). The tags are billed too. The adapter sends the tag as a prefix and drops the marks that fall inside it (`marksForRequest`).
-4. With `apply_text_normalization: 'on'`, `alignment` times drift after an expanded token. For "12.5% on 2026’s", `alignment` puts "on" at 4.49 s, but `normalized_alignment` shows "percent" ending at 5.24 s. `refineWithNormalized` matches the source words that also appear in the normalized text (longest common subsequence), takes their times, and rescales the words in between. That moves "on" to 5.32 s. With the default (`auto`), Flash's `normalized_alignment` never spelled out numbers, even though the audio did, so there is nothing to correct and the function returns the words unchanged.
+4. With `apply_text_normalization: 'on'`, `alignment` times drift after an expanded token. For "12.5% on 2026’s", `alignment` puts "on" at 4.49 s, but `normalized_alignment` shows "percent" ending at 5.24 s. `refineWithNormalized` matches the source words that also appear in the normalized text (longest common subsequence), takes their times, and rescales the words in between. That moves "on" to 5.32 s. A word can appear twice in the spoken text: "I bought 100 one-dollar bills" is spoken "I bought one hundred one-dollar bills". When several matches are equally long, the function picks the one closest to each word's `alignment` time, so "one" gets 1.07 s (the second "one") instead of 0.46 s (the start of "100"). "Only one 100-page report" checks the opposite order. With the default (`auto`), Flash's `normalized_alignment` never spelled out numbers, even though the audio did, so there is nothing to correct and the function returns the words unchanged.
 5. Streaming and non-streaming endpoints return the same characters. Times differ by up to 0.36 s on the long number, because each call is a new generation. In the stream, alignment times count from the start of the whole audio, not the chunk, and many chunks carry audio with `alignment: null`.
 
 Where `normalized_alignment` differs from the input (Flash v2.5 unless noted):
@@ -29,12 +29,14 @@ Where `normalized_alignment` differs from the input (Flash v2.5 unless noted):
 | cyrillic | `Привет, мир! Как дела?` | same as input | padding only | Привет 0.00–0.38, мир 0.45–0.70, Как 0.82–1.00, дела 1.06–1.36 |
 | japanese | `東京は今日晴れです。` | same as input | `␠Dong Jing haJin Ri Qing redesu.␠` (transliterated with Chinese readings) | 東京 0.00–0.46, は 0.46–0.57, 今日 0.57–0.99, 晴れ 0.99–1.25, です 1.25–1.59 |
 | misc | `Version 2.0 shipped 12/08/2026 at 10:30 PM.⏎⏎It was␠␠50°F outside.` | same as input, newlines and double space included | `␠Version 2.0 … PM. It was 50degF outside.␠` (whitespace collapsed, `°` → `deg`) | 2.0 0.49–1.16, 12 1.74–2.29, 08 2.57–3.02, 2026 3.15–4.02, 50 6.46–6.86, F 7.28–7.52 (refined: 50 6.37–6.87, F 7.38–7.67) |
+| repeat after number, normalization `on` | `I bought 100 one-dollar bills.` | same as input | `␠I bought one hundred one-dollar bills.␠` | 100 0.40–1.07, one 1.07–1.23, dollar 1.27–1.50 |
+| repeat before number, normalization `on` | `Only one 100-page report.` | same as input | `␠Only one one hundred-page report.␠` | one 0.35–0.57, 100 0.57–1.11, page 1.11–1.39 |
 | v4 + tag | `[whispers] Dr. Lee paid $1,234.50 today.` | same as input | same as input | tag 0.03–0.05 (dropped), Dr 0.08–0.40, 1,234.50 1.57–4.32 |
 | v4 Turbo + tag | `[excited] Dr. Lee paid $1,234.50 today.` | same as input | same as input | tag 0.05–0.11 (dropped), Dr 0.16–0.40, 1,234.50 1.65–4.48 |
 | v3 + tag | `[sighs] Dr. Lee paid $1,234.50 today.` | same as input | same as input | tag 0.04–0.32 (dropped), Dr 0.48–0.64, 1,234.50 1.68–5.44 |
 | Multilingual v2 | `Dr. Lee paid $1,234.50 today.` | same as input | padding only | Dr 0.00–0.36, 1,234.50 0.95–2.58, today 2.65–3.06 |
 
-All 14 probes map 100% of the source text with no skipped entries and no estimated words. The mapper still copes with drift in case a model ever changes this: it skips alignment entries the source doesn't have, leaves source characters without an entry untimed, and interpolates words that end up with no timed character. Unit tests cover each case.
+All 16 probes map 100% of the source text with no skipped entries and no estimated words. The mapper still copes with drift in case a model ever changes this: it skips alignment entries the source doesn't have, leaves source characters without an entry untimed, and interpolates words that end up with no timed character. Unit tests cover each case.
 
 Word boundaries above come from `Intl.Segmenter`, which the adapter uses until the text pipeline's segmenter lands. Some of its choices matter for highlighting and belong to the text pipeline: `2026’s` becomes `2026` and `s`; `12/08/2026` becomes three words; `a.m.` loses its final period; `50°F` becomes `50` and `F`.
 

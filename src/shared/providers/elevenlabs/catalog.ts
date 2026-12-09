@@ -9,6 +9,13 @@ import tagCatalog from '../../../config/style-catalogs/elevenlabs.json' with { t
 /** Models that read audio tags instead of speaking them. */
 export const TAG_MODELS: readonly string[] = tagCatalog.appliesToModels;
 
+/**
+ * Longest tag prefix `tagPrefix` returns, brackets and trailing space
+ * included. Models that read tags advertise their request limit minus this,
+ * so a chunk sized to the advertised limit still fits with a tag in front.
+ */
+export const MAX_TAG_PREFIX_CHARS = 100;
+
 /** Eleven v4 has no speed (or style) setting; the player uses playbackRate instead. */
 export function modelSupportsSpeed(modelId: string): boolean {
   return !modelId.startsWith('eleven_v4');
@@ -43,7 +50,7 @@ export function toModel(m: ApiModel): TTSModel {
   const model: TTSModel = {
     id: m.model_id,
     name: m.name,
-    maxCharsPerRequest: m.maximum_text_length_per_request,
+    maxCharsPerRequest: m.maximum_text_length_per_request - (modelSupportsTags(m.model_id) ? MAX_TAG_PREFIX_CHARS : 0),
     supportsStyles: modelSupportsTags(m.model_id),
     supportsSpeed: modelSupportsSpeed(m.model_id),
     languages: m.languages.map((l) => l.language_id),
@@ -71,12 +78,17 @@ export function bundledTagCatalog(now: number = Date.now()): StyleCatalog {
 /**
  * The text sent ahead of the chunk for a style selection, e.g. "[whispers] ".
  * Empty when the model would speak the tag aloud or nothing is selected.
- * Tags are open-ended, so free text becomes a tag too.
+ * Tags are open-ended, so free text becomes a tag too. Throws a RangeError
+ * when the tag would be longer than MAX_TAG_PREFIX_CHARS.
  */
 export function tagPrefix(modelId: string, style: { optionId?: string; freeform?: string }): string {
   if (!modelSupportsTags(modelId)) return '';
   const raw = (style.optionId ?? style.freeform ?? '').trim();
   if (!raw) return '';
   const tag = raw.startsWith('[') && raw.endsWith(']') ? raw : `[${raw.replace(/[[\]]/g, '')}]`;
-  return `${tag} `;
+  const prefix = `${tag} `;
+  if (prefix.length > MAX_TAG_PREFIX_CHARS) {
+    throw new RangeError(`ElevenLabs style tag is ${prefix.length - 1} chars; the limit is ${MAX_TAG_PREFIX_CHARS - 1}`);
+  }
+  return prefix;
 }

@@ -215,6 +215,7 @@ function wordKey(s: string): string {
  * saw "on" 0.6 s before it was spoken). `normalized_alignment` times the words
  * actually spoken. Source words that also appear verbatim in the normalized
  * text, in order (longest common subsequence), take the normalized times.
+ * When a word repeats, the match closest to its `alignment` time wins.
  * Words in between keep their relative timing, rescaled into the gap between
  * those anchors. With no anchors the words come back unchanged.
  */
@@ -237,24 +238,31 @@ export function refineWithNormalized(
   }));
   const srcKeys = words.map((w) => wordKey(source.slice(w.start, w.end)));
 
-  // LCS table over word keys. Chunks are a few sentences, so n*m stays small.
+  // Longest common subsequence over word keys. A repeated word can match
+  // more than one spoken word ("100 one-dollar" is spoken "one hundred
+  // one-dollar"), so among alignments with the most matches, prefer the one
+  // whose matched words sit closest in time to their `alignment` times.
+  // Chunks are a few sentences, so n*m stays small.
   const n = srcKeys.length;
   const m = normWords.length;
-  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  const MATCH = 1e6; // one more match always beats any total time distance
+  const gain = (i: number, j: number) =>
+    srcKeys[i] === normWords[j]!.key ? MATCH - Math.abs(words[i]!.t0 - normWords[j]!.t0) : -Infinity;
+  const best: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
-      lcs[i]![j] = srcKeys[i] === normWords[j]!.key ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+      best[i]![j] = Math.max(best[i + 1]![j]!, best[i]![j + 1]!, gain(i, j) + best[i + 1]![j + 1]!);
     }
   }
   const anchorOf: Array<{ t0: number; t1: number } | null> = new Array(n).fill(null);
   let anchors = 0;
   for (let i = 0, j = 0; i < n && j < m; ) {
-    if (srcKeys[i] === normWords[j]!.key) {
+    if (best[i]![j] === gain(i, j) + best[i + 1]![j + 1]!) {
       anchorOf[i] = { t0: normWords[j]!.t0, t1: normWords[j]!.t1 };
       anchors++;
       i++;
       j++;
-    } else if (lcs[i + 1]![j]! >= lcs[i]![j + 1]!) i++;
+    } else if (best[i + 1]![j]! >= best[i]![j + 1]!) i++;
     else j++;
   }
   // Nothing was expanded (every spoken word is a source word), so

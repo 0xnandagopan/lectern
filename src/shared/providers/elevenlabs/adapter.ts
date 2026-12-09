@@ -35,7 +35,7 @@ import {
   postStreamWithTimestamps,
 } from './api.ts';
 import { type WordSegmenter, intlWordSegmenter, mapAlignment, marksForRequest, refineWithNormalized } from './alignment.ts';
-import { bundledTagCatalog, modelSupportsSpeed, tagPrefix, toModels, toVoice } from './catalog.ts';
+import { MAX_TAG_PREFIX_CHARS, bundledTagCatalog, modelSupportsSpeed, tagPrefix, toModels, toVoice } from './catalog.ts';
 
 /**
  * Eleven v4 Turbo: reads audio tags, bills half rate, and its first stream
@@ -43,8 +43,11 @@ import { bundledTagCatalog, modelSupportsSpeed, tagPrefix, toModels, toVoice } f
  */
 export const DEFAULT_MODEL_ID = 'eleven_v4_turbo';
 
-/** Smallest per-request limit among TTS models in `GET /v1/models` (eleven_v3). */
-const MAX_CHARS_PER_REQUEST = 5000;
+/**
+ * Smallest per-request limit among TTS models in `GET /v1/models` (eleven_v3,
+ * 5,000), less room for a style tag in front of the chunk.
+ */
+const MAX_CHARS_PER_REQUEST = 5000 - MAX_TAG_PREFIX_CHARS;
 
 const OUTPUT_FORMAT = 'mp3_44100_128';
 

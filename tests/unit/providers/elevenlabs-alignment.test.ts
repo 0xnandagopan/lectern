@@ -148,6 +148,27 @@ describe('refineWithNormalized', () => {
     },
   );
 
+  it('matches a repeated word to the right occurrence after an expanded number', () => {
+    // "I bought 100 one-dollar bills." is spoken "I bought one hundred one-dollar bills."
+    const { f, out, at } = refined('repeat-after-number');
+    const norm = f.normalized_alignment;
+    const text = norm.characters.join('');
+    const secondOne = text.indexOf('one', text.indexOf('hundred'));
+    expect(at(out, 'one').t0).toBeCloseTo(norm.character_start_times_seconds[secondOne]!, 3);
+    // "100" spans "one hundred", from after "bought" to the second "one".
+    expect(at(out, '100').t0).toBeCloseTo(at(out, 'bought').t1, 3);
+    expect(at(out, '100').t1).toBeCloseTo(at(out, 'one').t0, 3);
+  });
+
+  it('matches a repeated word to the right occurrence before an expanded number', () => {
+    // "Only one 100-page report." is spoken "Only one one hundred-page report."
+    const { f, out, at } = refined('repeat-before-number');
+    const norm = f.normalized_alignment;
+    const firstOne = norm.characters.join('').indexOf('one');
+    expect(at(out, 'one').t0).toBeCloseTo(norm.character_start_times_seconds[firstOne]!, 3);
+    expect(at(out, '100').t0).toBeGreaterThanOrEqual(at(out, 'one').t1);
+  });
+
   it('moves words after an expanded number to when they are spoken (normalization=on)', () => {
     const { f, raw, out, at } = refined('numbers-norm-on');
     const norm = f.normalized_alignment;

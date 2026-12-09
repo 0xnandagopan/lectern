@@ -13,15 +13,14 @@
  * Firefox is not covered: WebDriver BiDi can't open moz-extension:// pages
  * (see tests/e2e/README.md).
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { BUDGET_CHARS, readLedger, reserve } from './ledger.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const BUILD = path.join(ROOT, '.output/chrome-mv3');
-const LEDGER = path.join(ROOT, '.artifacts/spike/elevenlabs/ledger.json');
-const BUDGET_CHARS = 3000;
 const TEXT = 'Hi there.';
 const VOICE_ID = 'JBFqnCBsd6RMkjVDRZzb';
 
@@ -54,11 +53,6 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const ledger = existsSync(LEDGER) ? JSON.parse(readFileSync(LEDGER, 'utf8')) : { chars: 0, calls: [] };
-  if (ledger.chars + TEXT.length > BUDGET_CHARS) {
-    console.log(`spike:elevenlabs:cors skipped: the ${BUDGET_CHARS}-char budget is spent (${ledger.chars}).`);
-    return;
-  }
   const manifest = JSON.parse(readFileSync(path.join(BUILD, 'manifest.json'), 'utf8'));
   console.log(`build host_permissions: ${JSON.stringify(manifest.host_permissions ?? [])}`);
 
@@ -73,10 +67,12 @@ async function main(): Promise<void> {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/player.html`);
 
-    ledger.chars += TEXT.length;
-    ledger.calls.push({ id: 'cors-extension-page', chars: TEXT.length, at: new Date().toISOString() });
-    mkdirSync(path.dirname(LEDGER), { recursive: true });
-    writeFileSync(LEDGER, JSON.stringify(ledger, null, 2));
+    // Reserve before sending, so an interrupted or overlapping run still counts it.
+    const budget = reserve('cors-extension-page', TEXT.length);
+    if (!budget.ok) {
+      console.log(`spike:elevenlabs:cors skipped: the ${BUDGET_CHARS}-char budget is spent (${budget.spent}).`);
+      return;
+    }
 
     const result: PageResult = await page.evaluate(
       async ({ key, text, voiceId }) => {
@@ -125,7 +121,7 @@ async function main(): Promise<void> {
   } finally {
     await context.close();
   }
-  console.log(`Characters sent for synthesis across all runs: ${ledger.chars} of ${BUDGET_CHARS}`);
+  console.log(`Characters sent for synthesis across all runs: ${readLedger().chars} of ${BUDGET_CHARS}`);
 }
 
 main().catch((e: unknown) => {
