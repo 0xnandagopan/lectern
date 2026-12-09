@@ -1,7 +1,8 @@
 /**
  * Keeps the spoken sentence inside a reading band of the viewport
  * (architecture.md §5.4). M0 version: scrolls the window only, and pauses when
- * the user scrolls with the wheel, touch or keyboard. Scrollbar drags and
+ * the user scrolls with the wheel, touch or keyboard. It resumes when the
+ * user scrolls the current sentence back into the band. Scrollbar drags and
  * scrollable containers come later.
  */
 
@@ -48,8 +49,11 @@ function isEditable(target: EventTarget | null): boolean {
   );
 }
 
+type Followed = Pick<Range, 'getBoundingClientRect'>;
+
 export class ScrollFollower {
   #paused = false;
+  #current: Followed | null = null;
   readonly #abort = new AbortController();
 
   constructor(
@@ -69,6 +73,13 @@ export class ScrollFollower {
       },
       options,
     );
+    win.addEventListener(
+      'scroll',
+      () => {
+        if (this.#paused && this.#current && this.#deltaFor(this.#current) === 0) this.#paused = false;
+      },
+      options,
+    );
   }
 
   get paused(): boolean {
@@ -84,8 +95,9 @@ export class ScrollFollower {
    * Scrolls `range` into the band unless the user paused following. A paused
    * follower resumes when the range comes back into the band on its own.
    */
-  follow(range: Pick<Range, 'getBoundingClientRect'>): FollowResult {
-    const delta = scrollDeltaFor(range.getBoundingClientRect(), this.win.innerHeight, this.band);
+  follow(range: Followed): FollowResult {
+    this.#current = range;
+    const delta = this.#deltaFor(range);
     if (delta === 0) {
       this.#paused = false;
       return 'in-band';
@@ -98,5 +110,10 @@ export class ScrollFollower {
 
   dispose(): void {
     this.#abort.abort();
+    this.#current = null;
+  }
+
+  #deltaFor(range: Followed): number {
+    return scrollDeltaFor(range.getBoundingClientRect(), this.win.innerHeight, this.band);
   }
 }

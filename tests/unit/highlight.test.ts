@@ -7,6 +7,7 @@ import {
 } from '@/shared/highlight/highlighter';
 import {
   findDemoTextNode,
+  pickLocale,
   sentenceSpansInTextNode,
   wordRangeIn,
 } from '@/shared/highlight/paragraph-ranges';
@@ -95,6 +96,20 @@ describe('sentence ranges over one text node', () => {
   });
 });
 
+describe('pickLocale', () => {
+  it('canonicalises valid tags and repairs underscores', () => {
+    expect(pickLocale('en-us')).toBe('en-US');
+    expect(pickLocale('en_US')).toBe('en-US');
+    expect(() => new Intl.Segmenter(pickLocale('en_US'))).not.toThrow();
+  });
+
+  it('falls through invalid and empty candidates to en', () => {
+    expect(pickLocale('', 'not a tag!', 'fr')).toBe('fr');
+    expect(pickLocale(undefined, null, '@@')).toBe('en');
+    expect(pickLocale(`en-${'x'.repeat(40)}`)).toBe('en');
+  });
+});
+
 describe('scrollDeltaFor', () => {
   const vh = 1000;
 
@@ -143,6 +158,24 @@ describe('ScrollFollower', () => {
     expect(scrollBy).not.toHaveBeenCalled();
 
     expect(follower.follow(rangeAt(window.innerHeight * 0.3))).toBe('in-band');
+    expect(follower.paused).toBe(false);
+    follower.dispose();
+  });
+
+  it('resumes when the user scrolls the current sentence back into the band', () => {
+    vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+    const follower = new ScrollFollower(window);
+    let top = window.innerHeight * 0.3;
+    const current = { getBoundingClientRect: () => ({ top, bottom: top + 20 }) as DOMRect };
+    follower.follow(current);
+
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: 500 }));
+    top = -400;
+    window.dispatchEvent(new Event('scroll'));
+    expect(follower.paused).toBe(true);
+
+    top = window.innerHeight * 0.4;
+    window.dispatchEvent(new Event('scroll'));
     expect(follower.paused).toBe(false);
     follower.dispose();
   });

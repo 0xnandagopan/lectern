@@ -3,6 +3,7 @@ import { ensureHighlightCss } from '@/shared/highlight/highlight-css';
 import { Highlighter, highlightApiAvailable } from '@/shared/highlight/highlighter';
 import {
   findDemoTextNode,
+  pickLocale,
   sentenceSpansInTextNode,
   wordRangeIn,
   type SentenceSpan,
@@ -34,27 +35,48 @@ function playerFrameOrigins(playerUrl: string): string[] {
   return origins;
 }
 
+function setAttrOn(root: Element, name: string, value: string | null): void {
+  if (value == null) root.removeAttribute(name);
+  else root.setAttribute(name, value);
+}
+
 /**
  * M0 reading session in the content script: styles the highlights, finds the
  * demo paragraph, mounts the player frame and moves the highlight as the
  * frame reports progress. The text pipeline replaces the paragraph lookup at
  * integration; the frame events stay the same.
+ *
+ * Resolves to null when setup fails, after removing what it added and
+ * recording the reason in `data-lectern-error`.
  */
 export async function startPageSession(doc: Document): Promise<PageSession | null> {
   const root = doc.documentElement;
-  const setAttr = (name: string, value: string | null) =>
-    value == null ? root.removeAttribute(name) : root.setAttribute(name, value);
+  const cleanup: (() => void)[] = [];
+  try {
+    return await setUpSession(doc, cleanup);
+  } catch (error) {
+    for (const undo of cleanup) undo();
+    setAttrOn(root, ATTR.player, 'failed');
+    setAttrOn(root, ATTR.error, `setup: ${String(error)}`);
+    return null;
+  }
+}
+
+async function setUpSession(doc: Document, cleanup: (() => void)[]): Promise<PageSession> {
+  const root = doc.documentElement;
+  const setAttr = (name: string, value: string | null) => setAttrOn(root, name, value);
 
   setAttr(ATTR.player, 'mounting');
   const cssMethod = await ensureHighlightCss(doc);
   setAttr(ATTR.highlightCss, cssMethod);
 
-  const lang = root.lang || navigator.language || 'en';
+  const lang = pickLocale(root.lang, navigator.language);
   const textNode = findDemoTextNode(doc);
   const spans = textNode ? sentenceSpansInTextNode(textNode, lang) : [];
   // The overlay fallback (architecture.md §5.3) is not built yet.
   const highlighter = highlightApiAvailable() ? new Highlighter() : null;
   const follower = new ScrollFollower(doc.defaultView ?? window);
+  cleanup.push(() => follower.dispose());
   let wordHighlight = false;
 
   const handle = (message: FrameToPage) => {
@@ -96,19 +118,14 @@ export async function startPageSession(doc: Document): Promise<PageSession | nul
   };
 
   let session: PageSession | null = null;
-  let frame: PlayerFrame;
-  try {
-    const playerUrl = browser.runtime.getURL('/player.html');
-    frame = await mountPlayerFrame(doc, {
-      playerUrl,
-      frameOrigins: playerFrameOrigins(playerUrl),
-      onEvent: handle,
-    });
-  } catch (error) {
-    setAttr(ATTR.player, 'failed');
-    setAttr(ATTR.error, `frame: ${String(error)}`);
-    return null;
-  }
+  const playerUrl = browser.runtime.getURL('/player.html');
+  // mountPlayerFrame removes its own element when it fails.
+  const frame: PlayerFrame = await mountPlayerFrame(doc, {
+    playerUrl,
+    frameOrigins: playerFrameOrigins(playerUrl),
+    onEvent: handle,
+  });
+  cleanup.push(() => frame.remove());
   setAttr(ATTR.player, 'connected');
 
   session = {

@@ -18,6 +18,29 @@ export interface SentenceSpan {
 }
 
 const MIN_DEMO_PARAGRAPH_LENGTH = 80;
+/** Longest language tag the player protocol accepts. */
+const MAX_LOCALE_LENGTH = 35;
+
+/**
+ * The first candidate that is a valid BCP 47 tag, canonicalised, else `en`.
+ * Pages ship tags like `en_US` that make `Intl.Segmenter` throw, so each
+ * candidate is also tried with underscores turned into hyphens.
+ */
+export function pickLocale(...candidates: (string | null | undefined)[]): string {
+  for (const candidate of candidates) {
+    const tag = candidate?.trim();
+    if (!tag) continue;
+    for (const variant of [tag, tag.replace(/_/g, '-')]) {
+      try {
+        const [locale] = Intl.getCanonicalLocales(variant);
+        if (locale && locale.length <= MAX_LOCALE_LENGTH) return locale;
+      } catch {
+        // Not a valid tag; try the next form.
+      }
+    }
+  }
+  return 'en';
+}
 
 export function sentenceSpansInTextNode(node: Text, lang = 'en'): SentenceSpan[] {
   // ICU ends a sentence at every line break, and HTML source wraps lines

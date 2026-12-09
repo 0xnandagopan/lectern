@@ -160,10 +160,16 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s player frame', (browserN
       sentence: await attr(page, ATTR.sentence),
       error: await attr(page, ATTR.error),
     };
-    findings.webSpeechPlay = outcome;
+    const frameStatus = (await frameProbe(page, 'layout')).status;
+    findings.webSpeechPlay = { ...outcome, frameStatus };
     await page.screenshot(await artifactPath(`${browserName}-webspeech-play.png`));
 
-    if (outcome.state === 'error') expect(outcome.error).toMatch(/^speech-(timeout|error): /);
-    else expect(outcome.sentence).toBe('0');
+    if (outcome.state === 'error') {
+      expect(outcome.error).toMatch(/^speech-(timeout|error): /);
+      // The frame keeps the error code rather than a bare "Error".
+      expect(frameStatus).toMatch(/^Error: speech-(timeout|error)$/);
+    } else {
+      expect(outcome.sentence).toBe('0');
+    }
   });
 });

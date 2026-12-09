@@ -64,7 +64,12 @@ async function runProbe(name: ProbeName, arg: string | undefined): Promise<unkno
         const r = el.getBoundingClientRect();
         return [r.x, r.y, r.width, r.height].map((n) => Math.round(n));
       };
-      return { play: rect(playButton), stop: rect(stopButton), label: rect(status) };
+      return {
+        play: rect(playButton),
+        stop: rect(stopButton),
+        label: rect(status),
+        status: status.textContent,
+      };
     }
   }
 }
@@ -74,7 +79,8 @@ acceptConnection(window, (port) => {
   const engine = new SentenceEngine((message) => {
     send(message);
     if (message.type === 'state') {
-      status.textContent = STATUS_TEXT[message.state];
+      // The error event just before this state change set a more useful text.
+      if (message.state !== 'error') status.textContent = STATUS_TEXT[message.state];
       playButton.textContent = message.state === 'playing' ? 'Pause' : 'Play';
     }
     if (message.type === 'sentence-start') status.textContent = `Sentence ${message.index + 1}`;
