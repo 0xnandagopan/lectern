@@ -139,8 +139,9 @@ Once the WXT scaffold lands (M0), run these and keep this list in sync with
 - `npm run typecheck` (`tsc --noEmit`).
 - `npm test` (Vitest unit tests: TextMap, segmentation, chunking, sync).
 - `npm run build` and `npm run build:firefox` (both targets must build).
-- `npx web-ext lint --source-dir .output/firefox-mv3` (AMO lint).
-- `npm run test:e2e` (headless extension tests, see below).
+- `npm run lint:firefox` (`web-ext lint --source-dir .output/firefox-mv3`, AMO lint).
+- `npm run test:e2e` (headless extension tests in Chromium and Firefox, see
+  below and `tests/e2e/README.md`).
 - `git diff --check`.
 
 Keep generated evidence under the ignored `.artifacts/` directory.
@@ -169,6 +170,9 @@ There is no display and no sudo. Everything below is installed per user.
   "--load-extension=<dir>"] })`. Get the extension id from
   `context.serviceWorkers()`. This was verified on this machine: the content
   script ran and `CSS.highlights` worked from the content-script world.
+  The cached Chromium is revision 1243, which matches Playwright 1.63.0, so
+  `package.json` pins that version. If you upgrade Playwright, run
+  `npx playwright install chromium` too.
 - **Firefox extension tests.** Use Puppeteer with Mozilla Firefox
   (`$LECTERN_FIREFOX_BIN`): `puppeteer.launch({ browser: "firefox",
   executablePath, headless: true, enableExtensions: true })`, then

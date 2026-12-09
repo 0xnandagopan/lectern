@@ -1,6 +1,7 @@
 # --- Machine-local agent environment (absolute paths for this box) ---
 .claude/settings.local.json
 .worktrees/
+.claude/worktrees/
 
 # --- Build output (WXT) ---
 node_modules/

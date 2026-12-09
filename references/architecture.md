@@ -13,7 +13,7 @@
 | Segmentation | `Intl.Segmenter` (sentence + word), with abbreviation fix-ups | Native, locale-aware, no dependencies |
 | Highlighting | **CSS Custom Highlight API** (`CSS.highlights`, `::highlight()`) | Highlights ranges without touching page DOM |
 | Storage | `browser.storage.local` (settings, keys, resume points). IndexedDB (audio cache) | |
-| Tests | Vitest (unit), Playwright (Chrome e2e), `web-ext` (Firefox run/lint) | |
+| Tests | Vitest (unit, happy-dom), Playwright (Chromium e2e), Puppeteer (Firefox e2e), `web-ext lint` (AMO) | Playwright's Firefox can't load extensions |
 
 ## 2. Components
 
@@ -202,21 +202,25 @@ Page scripts can see the frame element but **can't read** extension-origin conte
 | Background | Service worker (no DOM, ends when idle) | Event page (has DOM) | Keep the background thin and stateless. Engine runs in the player frame |
 | Offscreen audio | `chrome.offscreen` (`AUDIO_PLAYBACK`, closes after 30 s of silence) | Not implemented | Not needed by default. Only used in the fallback architecture |
 | Host permissions | Granted at install if listed as required | User-controlled, effectively optional in MV3 | Always use optional host permissions and request them at runtime |
-| Custom Highlight API | Supported | Supported in recent versions ⚠︎ verify min version | Overlay fallback |
+| Custom Highlight API | Supported | Supported from Firefox 140, which the manifest sets as `strict_min_version` | Overlay fallback |
 | `caretPositionFromPoint` | Supported in recent versions (older: `caretRangeFromPoint`) | Supported | Feature-detect both |
 | API namespace | `chrome.*` (promises in MV3) | `browser.*` | WXT `browser` wrapper |
 
-## 10. Project layout (proposed, WXT conventions)
+## 10. Project layout (WXT conventions)
+
+Files marked *(M0)* exist. The rest are planned.
 
 ```
 lectern/
-├── wxt.config.ts
+├── wxt.config.ts                  # (M0) manifest, per-browser keys, e2e build mode
+├── vitest.config.ts               # (M0) unit tests (happy-dom)
+├── vitest.e2e.config.ts           # (M0) browser tests (node)
 ├── src/
 │   ├── entrypoints/
-│   │   ├── background.ts          # commands, context menu, injection, settings broker
-│   │   ├── content.ts             # injected on demand (registration: 'runtime')
-│   │   ├── player/                # player.html + engine + mini-player UI
-│   │   └── options/               # options page
+│   │   ├── background.ts          # (M0) toolbar → inject; later commands, context menu, settings broker
+│   │   ├── content.ts             # (M0) injected on demand (registration: 'runtime')
+│   │   ├── player/index.html      # (M0) → player.html: engine + mini-player UI
+│   │   └── options/index.html     # (M0) → options.html
 │   ├── core/
 │   │   ├── extract/               # readability wrapper, live-node mapping
 │   │   ├── textmap/               # TextMap, rangeFor()
@@ -227,13 +231,18 @@ lectern/
 │   ├── providers/                 # elevenlabs.ts, gemini.ts, cartesia.ts, webspeech.ts (+ later: azure, openai-realtime)
 │   ├── pricing/                   # post-v1: RateService (bundled → remote → official → overrides)
 │   ├── config/                    # style-catalogs/<provider>.json (bundled catalogs); rates.json post-v1
-│   └── shared/                    # messaging schemas, storage helpers, types
+│   └── shared/                    # (M0) page-marker.ts; later messaging schemas, storage helpers, types
 ├── tests/
-│   ├── fixtures/articles/         # saved HTML for the 50-URL extraction corpus
-│   ├── unit/                      # vitest
-│   └── e2e/                       # playwright (chrome) + web-ext run (firefox)
+│   ├── fixtures/articles/         # (M0) saved HTML; grows into the 50-URL extraction corpus
+│   ├── unit/                      # (M0) vitest, *.test.ts
+│   └── e2e/                       # (M0) *.e2e.test.ts: Playwright (Chromium) + Puppeteer (Firefox), see its README
 └── references/                    # ← these docs
 ```
+
+An entrypoint that needs more than one file is a directory with `index.html`
+or `index.ts`; WXT names the output after the directory (`player/` →
+`player.html`). Build output goes to `.output/<browser>-mv3` and, for the
+test-only e2e build, `.output/<browser>-mv3-e2e`.
 
 ## 11. Testing strategy
 
@@ -243,7 +252,7 @@ lectern/
 | TextMap / segmentation | Offsets round-trip (`rangeFor(o).toString() === text.slice(o)`), abbreviations, unicode, RTL smoke test | Vitest + happy-dom/jsdom |
 | Sync estimation | Word-error vs ground truth | Use ElevenLabs timestamped output as ground truth. Run the estimator on the same audio as if it were untimed. Report the mean word offset |
 | Providers | Adapter contract | Recorded HTTP fixtures for unit tests, plus a manual live smoke test per provider |
-| E2E | Invoke → play → highlight moves → skip → seek → close | Playwright with the unpacked Chrome extension. `web-ext run` manual checklist for Firefox |
+| E2E | Invoke → play → highlight moves → skip → seek → close | `npm run test:e2e`: Playwright loads the unpacked extension in Chromium, Puppeteer installs it in Firefox, both headless against fixtures served on 127.0.0.1 ([tests/e2e/README.md](../tests/e2e/README.md)) |
 | Lint / store | Manifest validity, AMO lint | `web-ext lint`. Chrome Web Store checklist |
 
 ## 12. Security checklist

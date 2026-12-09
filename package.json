@@ -1,0 +1,33 @@
+{
+  "name": "lectern",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Reads web articles aloud and highlights each sentence as it is spoken.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "postinstall": "wxt prepare",
+    "dev": "wxt",
+    "dev:firefox": "wxt -b firefox --mv3",
+    "build": "wxt build",
+    "build:firefox": "wxt build -b firefox --mv3",
+    "build:e2e": "wxt build --mode e2e && wxt build -b firefox --mv3 --mode e2e",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "npm run build && npm run build:firefox && npm run build:e2e && vitest run --config vitest.e2e.config.ts",
+    "lint:firefox": "web-ext lint --source-dir .output/firefox-mv3"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "happy-dom": "21.0.4",
+    "playwright": "1.63.0",
+    "puppeteer-core": "26.0.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2",
+    "web-ext": "10.9.0",
+    "wxt": "0.21.5"
+  }
+}
