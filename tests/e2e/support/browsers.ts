@@ -16,6 +16,18 @@ export interface TestPage {
   waitForSelector(selector: string, timeoutMs: number): Promise<void>;
   evaluate<T>(fn: (arg: string) => T, arg: string): Promise<T>;
   screenshot(file: string): Promise<void>;
+  /** A real mouse click at viewport coordinates. It counts as a user gesture. */
+  click(x: number, y: number): Promise<void>;
+}
+
+export interface LaunchOptions {
+  /**
+   * Turn third-party storage partitioning back on. Both drivers switch it off
+   * by default: Playwright disables Chromium's ThirdPartyStoragePartitioning
+   * feature, and Puppeteer's Firefox profile sets cookieBehavior 0. Shipped
+   * browsers partition, so storage probes need this.
+   */
+  storagePartitioning?: boolean;
 }
 
 export interface ExtensionSession {
@@ -73,7 +85,10 @@ async function saveLogAndClose(
  * Playwright's bundled Chromium with the unpacked extension loaded.
  * Playwright passes --no-sandbox by default (`chromiumSandbox: false`).
  */
-export async function launchChromium(extensionDir: string): Promise<ExtensionSession> {
+export async function launchChromium(
+  extensionDir: string,
+  options: LaunchOptions = {},
+): Promise<ExtensionSession> {
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
     headless: true,
@@ -81,6 +96,9 @@ export async function launchChromium(extensionDir: string): Promise<ExtensionSes
     args: [
       `--disable-extensions-except=${extensionDir}`,
       `--load-extension=${extensionDir}`,
+      // Chromium keeps the last --disable-features, so this replaces
+      // Playwright's list, which includes ThirdPartyStoragePartitioning.
+      ...(options.storagePartitioning ? ['--disable-features=Translate'] : []),
     ],
   });
   const logs: string[] = [];
@@ -109,17 +127,27 @@ export async function launchChromium(extensionDir: string): Promise<ExtensionSes
           void (await page.waitForSelector(selector, { timeout })),
         evaluate: (fn, arg) => page.evaluate(fn, arg),
         screenshot: async (file) => void (await page.screenshot({ path: file })),
+        click: (x, y) => page.mouse.click(x, y),
       };
     },
     close: (logName) => saveLogAndClose(`chromium-${logName}.log`, logs, () => context.close()),
   };
 }
 
+/** Firefox's shipped Total Cookie Protection (dFPI), which Puppeteer turns off. */
+const FIREFOX_PARTITIONING_PREFS = {
+  'network.cookie.cookieBehavior': 5,
+  'browser.contentblocking.features.standard': '-tp,tpPrivate,cookieBehavior5,cookieBehaviorPBM5,cm,fp,stp,lvl2',
+};
+
 /**
  * Mozilla Firefox through Puppeteer and WebDriver BiDi, with the extension
  * installed as a temporary add-on. Playwright's Firefox can't load extensions.
  */
-export async function launchFirefox(extensionDir: string): Promise<ExtensionSession> {
+export async function launchFirefox(
+  extensionDir: string,
+  options: LaunchOptions = {},
+): Promise<ExtensionSession> {
   const executablePath = process.env.LECTERN_FIREFOX_BIN;
   if (!executablePath) {
     throw new Error(
@@ -133,6 +161,7 @@ export async function launchFirefox(extensionDir: string): Promise<ExtensionSess
     headless: true,
     enableExtensions: true,
     timeout: LAUNCH_TIMEOUT_MS,
+    ...(options.storagePartitioning ? { extraPrefsFirefox: FIREFOX_PARTITIONING_PREFS } : {}),
   });
   const extension = await closeOnError(
     () => browser.close(),
@@ -153,13 +182,17 @@ export async function launchFirefox(extensionDir: string): Promise<ExtensionSess
           void (await page.waitForSelector(selector, { timeout })),
         evaluate: (fn, arg) => page.evaluate(fn, arg) as Promise<Awaited<ReturnType<typeof fn>>>,
         screenshot: async (file) => void (await page.screenshot({ path: file })),
+        click: (x, y) => page.mouse.click(x, y),
       };
     },
     close: (logName) => saveLogAndClose(`firefox-${logName}.log`, logs, () => browser.close()),
   };
 }
 
-export const launchers: Record<BrowserName, (extensionDir: string) => Promise<ExtensionSession>> = {
+export const launchers: Record<
+  BrowserName,
+  (extensionDir: string, options?: LaunchOptions) => Promise<ExtensionSession>
+> = {
   chromium: launchChromium,
   firefox: launchFirefox,
 };

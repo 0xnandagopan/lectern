@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <title>Partition probe host</title>
+  </head>
+  <body>
+    <!-- Embeds ?child=<url> and copies its postMessage result to <html data-result>. -->
+    <script>
+      addEventListener('message', (event) => {
+        if (event.data && 'partitionControl' in event.data) {
+          document.documentElement.dataset.result = JSON.stringify({ value: event.data.partitionControl });
+        }
+      });
+      const frame = document.createElement('iframe');
+      frame.src = new URLSearchParams(location.search).get('child') ?? 'about:blank';
+      document.body.append(frame);
+    </script>
+  </body>
+</html>
