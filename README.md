@@ -31,3 +31,9 @@ npm run test:e2e            # builds, then runs headless Chromium and Firefox
 `test:e2e` needs Playwright's Chromium (`npx playwright install chromium`) and a Firefox 140+ binary in `LECTERN_FIREFOX_BIN`. [tests/e2e/README.md](tests/e2e/README.md) explains the setup.
 
 Specs and plans live in [references/](references/). Agent workflow rules are in [AGENTS.md](AGENTS.md).
+
+## License
+
+Lectern is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use, fork, change and share it for any noncommercial purpose. Commercial use needs written permission from the maintainer; open an issue to ask.
+
+Files under `.claude/skills/` are vendored from other projects and keep their own licenses.

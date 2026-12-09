@@ -190,11 +190,12 @@ There is no display and no sudo. Everything below is installed per user.
   installed globally via npm and use the Playwright Chromium. Local capture
   works (`-o <dir>`). Only use `--markdown` when uploading is part of the
   task, because the default host (0x0.st) is public.
-- **`/greploop` and `/new-feature`.** Both need a git repo with an `origin`
-  remote. `/greploop` also needs `gh auth login` (gh is installed in
-  `~/.local/bin`, authenticated) and the Greptile app installed on the
-  GitHub repo. The Greptile app is not installed yet, so `/greploop` stops at
-  "unavailable integration" until it is.
+- **`/greploop` and `/new-feature`.** Both need the git repo and its
+  `origin` remote (GitHub, public). `gh` is installed in `~/.local/bin` and
+  authenticated. The Greptile app is installed on the repo and reviews every
+  PR on its own, posting a confidence score and inline comments. The
+  `greptile` CLI is also installed (`greptile review` checks committed branch
+  changes locally before you push).
 - **Audio.** Headless browsers have no audio device. Assert playback through
   `HTMLMediaElement` state and events (`currentTime`, `ended`) and
   `speechSynthesis` events, not by listening.

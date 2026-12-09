@@ -29,3 +29,6 @@ Planning and spec documents for Lectern. Read them in this order:
 | Pricing | Bundled, user-editable rate table + "Refresh prices" (remote `rates.json`, official APIs where they exist) + live quota where available | 2026-12-08 |
 | Cost / usage display | **Deferred**: not shown in M0–M2, built post-v1 (M4) after the core utility ships | 2026-12-08 |
 | OpenAI | Deferred to post-v1, and only via the Realtime API (Speech API models shut down 2027-01-06) | 2026-12-08 |
+| License | PolyForm Noncommercial 1.0.0: free to use, fork and change for noncommercial purposes; commercial use needs the maintainer's permission | 2026-12-09 |
+| Firefox add-on id | `lectern@0xnandagopan.github.io` (permanent once uploaded to AMO) | 2026-12-09 |
+| Default ElevenLabs model | `eleven_v4_turbo` (half-rate billing, reads audio tags, fast first audio; no speed setting, so playback rate handles speed) | 2026-12-09 |
