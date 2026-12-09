@@ -7,7 +7,9 @@
  * - A heading always starts a new chunk, so the player can pause before it.
  * - A sentence is split only when it alone is longer than `maxChars`. It then
  *   breaks after the last `, ; : ) —` or space that fits, or mid-word as a
- *   last resort. Those chunks have `partial: true`.
+ *   last resort. Those chunks have `partial: true`. A piece is never empty: a
+ *   single character wider than the budget (an emoji with a budget of 1)
+ *   gets a piece of its own.
  */
 import type { TextMap } from './text-map';
 import { DEFAULT_MAX_CHUNK_CHARS, type Chunk, type Sentence } from './types';
@@ -105,6 +107,9 @@ function splitLongSentence(text: string, sentence: Sentence, budget: number): Pi
       cut = limit;
       if (/[\uDC00-\uDFFF]/.test(text[cut]!)) cut -= 1; // keep surrogate pairs whole
     }
+    // Always advance by at least one character. With a budget of 1, an emoji
+    // (two UTF-16 units) becomes a piece of its own, one unit over budget.
+    if (cut <= start) cut = start + (text.codePointAt(start)! > 0xffff ? 2 : 1);
     let end = cut;
     while (end > start && text[end - 1] === ' ') end -= 1;
     pieces.push({ start, end });

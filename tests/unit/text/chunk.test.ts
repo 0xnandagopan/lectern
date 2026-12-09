@@ -65,6 +65,13 @@ describe('chunking', () => {
     expect(chunks.map((c) => c.text)).toEqual(['Hi.', '😀😀', '😀😀', '😀😀']);
   });
 
+  it('always makes progress, even with a budget smaller than one emoji', () => {
+    const { chunks } = model('<p>😀a😀. Next.</p>', { maxChunkChars: 1 });
+
+    expect(chunks.map((c) => c.text)).toEqual(['😀', 'a', '😀', '.', 'N', 'e', 'x', 't', '.']);
+    expect(chunks.every((c) => c.text.length > 0)).toBe(true);
+  });
+
   it('splits an oversized first sentence and keeps going', () => {
     const { chunks } = model('<p>Alpha beta gamma delta epsilon. Zeta.</p>', { maxChunkChars: 12 });
 

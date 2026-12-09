@@ -14,9 +14,12 @@
  * - Footnote markers (`<sup><a href="#fn1">1</a></sup>`, `doc-noteref`) and
  *   back-links in the notes (`doc-backlink`, `#fnref…`) are never read. The
  *   endnotes section is read unless `readFootnotes` is off.
- * - Hidden elements (`hidden`, `aria-hidden="true"`, `display: none`,
- *   `visibility: hidden`), scripts, styles, form controls and ruby
- *   annotations (`<rt>`, `<rp>`) are skipped.
+ * - Hidden elements (`hidden`, `aria-hidden="true"`, `display: none`) are
+ *   skipped with everything inside them, and so are scripts, styles, form
+ *   controls and ruby annotations (`<rt>`, `<rp>`). Under `visibility: hidden`
+ *   only text that is itself invisible is skipped, because a child can set
+ *   `visibility: visible`. A closed `<details>` shows only its `<summary>`.
+ * - A skipped block-level element still ends the block around it.
  */
 import type { BlockKind, ReadingOptions, SkipReason } from './types';
 
@@ -79,11 +82,20 @@ export function ruleFor(el: Element, ctx: RuleContext): SkipReason | 'silent' | 
   return null;
 }
 
-function isHidden(el: Element, view: Window | null): boolean {
+/** Hidden with everything inside it. */
+export function isHidden(el: Element, view: Window | null): boolean {
   if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return true;
-  const style = view?.getComputedStyle(el);
-  if (!style) return false;
-  return style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse';
+  return view?.getComputedStyle(el).display === 'none';
+}
+
+/** The computed `visibility` of `el`. Children inherit it but can override it. */
+export function isVisible(el: Element, view: Window | null): boolean {
+  const visibility = view?.getComputedStyle(el).visibility;
+  return visibility !== 'hidden' && visibility !== 'collapse';
+}
+
+export function isBlockElement(el: Element): boolean {
+  return BLOCK_TAGS.has(el.tagName.toUpperCase());
 }
 
 function isFootnoteMarker(el: Element, tag: string): boolean {
@@ -123,10 +135,16 @@ export function blockKindOf(el: Element): { kind: BlockKind; level?: number } {
   if (el.getAttribute('role') === 'heading') {
     return { kind: 'heading', level: Number(el.getAttribute('aria-level')) || 2 };
   }
-  if (tag === 'FIGCAPTION' || tag === 'CAPTION') return { kind: 'caption' };
-  if (tag === 'TD' || tag === 'TH') return { kind: 'table-cell' };
+  // The nearest enclosing element decides, so <li><p>Item.</p></li> is a list item.
+  if (el.closest('figcaption, caption')) return { kind: 'caption' };
+  const cell = el.closest('td, th');
+  if (cell) {
+    const table = cell.closest('table');
+    // Layout tables hold ordinary paragraphs.
+    if (table && isDataTable(table)) return { kind: 'table-cell' };
+  }
   if (el.closest(FOOTNOTES_SELECTOR)) return { kind: 'footnote' };
   if (el.closest('blockquote')) return { kind: 'quote' };
-  if (tag === 'LI' || tag === 'DT' || tag === 'DD') return { kind: 'list-item' };
+  if (el.closest('li, dt, dd')) return { kind: 'list-item' };
   return { kind: 'paragraph' };
 }

@@ -72,7 +72,9 @@ export type SkipReason =
   | 'caption'
   | 'hidden'
   | 'footnote-marker'
-  | 'footnotes';
+  | 'footnotes'
+  /** Content of a closed `<details>`. */
+  | 'collapsed';
 
 /** A subtree inside the reading scope that the rules left out. */
 export interface SkippedContent {

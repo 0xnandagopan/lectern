@@ -186,4 +186,65 @@ describe('what gets read', () => {
 
     expect(textMap.blocks.map((b) => b.lang)).toEqual(['en', 'ja']);
   });
+
+  it('keeps a block boundary where a skipped block was', () => {
+    const { textMap, sentences } = read(
+      '<div>Before<pre>code</pre>After</div><div>One<table><tr><th>x</th></tr></table>Two</div>',
+    );
+
+    expect(textMap.text).toBe('Before\n\nAfter\n\nOne\n\nTwo');
+    expect(sentences.map((s) => s.text)).toEqual(['Before', 'After', 'One', 'Two']);
+  });
+
+  it('gives nested paragraphs the kind of their list item, caption or data cell', () => {
+    const { textMap } = read(
+      '<ul><li><p>Item.</p></li></ul>' +
+        '<table><tr><th>H</th></tr><tr><td><p>Cell.</p></td></tr></table>' +
+        '<figure><figcaption><p>Caption.</p></figcaption></figure>' +
+        '<table><tr><td><p>Layout.</p></td></tr></table>',
+      { readTables: true, readFigureCaptions: true },
+    );
+
+    expect(textMap.blocks.map((b) => [textMap.text.slice(b.start, b.end), b.kind])).toEqual([
+      ['Item.', 'list-item'],
+      ['H', 'table-cell'],
+      ['Cell.', 'table-cell'],
+      ['Caption.', 'caption'],
+      ['Layout.', 'paragraph'],
+    ]);
+  });
+
+  it('reads nothing when the root or an ancestor is hidden', () => {
+    loadBody('<p>Hidden text.</p>');
+    document.body.setAttribute('aria-hidden', 'true');
+    try {
+      const { textMap, sentences } = buildReadingModel(document, { useReadability: false });
+
+      expect(textMap.text).toBe('');
+      expect(sentences).toEqual([]);
+      expect(textMap.skipped.map((s) => [s.reason, s.element.tagName])).toEqual([['hidden', 'BODY']]);
+    } finally {
+      document.body.removeAttribute('aria-hidden');
+    }
+  });
+
+  it('reads only the summary of a closed <details>', () => {
+    const html = '<details><summary>Question?</summary><p>Answer.</p></details><p>After.</p>';
+
+    const closed = read(html);
+    expect(closed.textMap.text).toBe('Question?\n\nAfter.');
+    expect(closed.textMap.skipped.map((s) => s.reason)).toEqual(['collapsed']);
+
+    const open = read(html.replace('<details>', '<details open>'));
+    expect(open.textMap.text).toBe('Question?\n\nAnswer.\n\nAfter.');
+  });
+
+  it('reads visible children of a visibility: hidden element', () => {
+    const { textMap } = read(
+      '<div style="visibility:hidden">Gone.<p style="visibility:visible">Read me.</p><p>Also gone.</p></div>',
+    );
+
+    expect(textMap.text).toBe('Read me.');
+    expect(textMap.skipped.map((s) => s.reason)).toEqual(['hidden']);
+  });
 });

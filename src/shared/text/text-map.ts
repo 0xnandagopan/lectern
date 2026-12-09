@@ -14,7 +14,15 @@
  * sentence at every line break, and synthesis chunks are cut from it.
  */
 import type { ReadingScope } from './extract';
-import { blockElementOf, blockKindOf, ruleFor, type RuleContext } from './rules';
+import {
+  blockElementOf,
+  blockKindOf,
+  isBlockElement,
+  isHidden,
+  isVisible,
+  ruleFor,
+  type RuleContext,
+} from './rules';
 import type { Block, ReadingOptions, SkippedContent, TextSegment } from './types';
 
 const TEXT_NODE = 3;
@@ -196,30 +204,66 @@ export function buildTextMap(
     append(piece, piece.replace(/\s/g, ' '));
   };
 
-  const visit = (parent: Node) => {
+  /**
+   * A block-level element that is left out still separates the text around
+   * it: in `<div>Before<pre>code</pre>After</div>` the two words must not join.
+   */
+  const leaveOut = (el: Element) => {
+    if (isBlockElement(el)) closeBlock();
+  };
+
+  /**
+   * `visible` is the inherited `visibility` of `parent`. A `visibility: hidden`
+   * element can have visible children, so the walker skips its own text but
+   * still visits its children.
+   */
+  const visit = (parent: Element, visible: boolean) => {
+    const closedDetails = parent.tagName.toUpperCase() === 'DETAILS' && !parent.hasAttribute('open');
     for (let child = parent.firstChild; child; child = child.nextSibling) {
       if (child.nodeType === TEXT_NODE) {
-        handleText(child as Text);
+        if (visible && !closedDetails) handleText(child as Text);
         continue;
       }
       if (child.nodeType !== ELEMENT_NODE) continue;
       const el = child as Element;
-      if (el.tagName.toUpperCase() === 'BR') {
+      const tag = el.tagName.toUpperCase();
+      // A closed <details> shows only its <summary>.
+      if (closedDetails && tag !== 'SUMMARY') {
+        if (scope.ancestors?.has(el) ?? true) skipped.push({ reason: 'collapsed', element: el });
+        leaveOut(el);
+        continue;
+      }
+      if (tag === 'BR') {
         if (current) pendingLineBreak = true;
         continue;
       }
-      if (scope.ancestors && !scope.ancestors.has(el)) continue;
-      const rule = ruleFor(el, ctx);
-      if (rule === 'silent') continue;
-      if (rule) {
-        skipped.push({ reason: rule, element: el });
+      if (scope.ancestors && !scope.ancestors.has(el)) {
+        leaveOut(el);
         continue;
       }
-      visit(el);
+      const rule = ruleFor(el, ctx);
+      if (rule) {
+        if (rule !== 'silent') skipped.push({ reason: rule, element: el });
+        leaveOut(el);
+        continue;
+      }
+      const childVisible = isVisible(el, ctx.view);
+      if (visible && !childVisible) skipped.push({ reason: 'hidden', element: el });
+      visit(el, childVisible);
+      // The end of a block-level element ends its block, even when the text
+      // after it belongs to the same parent block.
+      if (isBlockElement(el)) closeBlock();
     }
   };
 
-  visit(scope.root);
+  // The hidden rules apply to the root and everything above it too.
+  for (let el: Element | null = scope.root; el; el = el.parentElement) {
+    if (isHidden(el, ctx.view)) {
+      skipped.push({ reason: 'hidden', element: el });
+      return new TextMap('', '', [], [], skipped, doc);
+    }
+  }
+  visit(scope.root, isVisible(scope.root, ctx.view));
   closeBlock();
   return new TextMap(text.join(''), spoken.join(''), segments, blocks, skipped, doc);
 }
