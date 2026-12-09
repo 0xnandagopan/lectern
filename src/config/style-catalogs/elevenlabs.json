@@ -1,0 +1,41 @@
+{
+  "provider": "elevenlabs",
+  "kind": "tags",
+  "asOf": "2026-12-08",
+  "docsUrl": "https://elevenlabs.io/blog/elevenlabs-audio-tags-list",
+  "alsoSee": [
+    "https://elevenlabs.io/docs/help-center/product/core-capabilities/text-to-speech/how-do-audio-tags-work-with-eleven-v3-and-v4",
+    "https://elevenlabs.io/docs/overview/capabilities/text-to-speech/eleven-v4"
+  ],
+  "note": "ElevenLabs has no endpoint that lists audio tags, and the set is open: any short bracketed cue works. These are suggestions copied from ElevenLabs' docs, picked for reading articles aloud. Sound-effect and character tags are left out.",
+  "appliesToModels": ["eleven_v4", "eleven_v4_turbo", "eleven_v3"],
+  "options": [
+    { "id": "[softly]", "name": "softly", "description": "Delivery and volume" },
+    { "id": "[quietly]", "name": "quietly", "description": "Delivery and volume" },
+    { "id": "[whispers]", "name": "whispers", "description": "Delivery and volume" },
+    { "id": "[shouts]", "name": "shouts", "description": "Delivery and volume" },
+    { "id": "[slowly]", "name": "slowly", "description": "Pacing" },
+    { "id": "[rushed]", "name": "rushed", "description": "Pacing" },
+    { "id": "[drawn out]", "name": "drawn out", "description": "Pacing" },
+    { "id": "[pause]", "name": "pause", "description": "Pacing" },
+    { "id": "[long pause]", "name": "long pause", "description": "Pacing" },
+    { "id": "[peaceful]", "name": "peaceful", "description": "Emotion: calm and reflective" },
+    { "id": "[content]", "name": "content", "description": "Emotion: calm and reflective" },
+    { "id": "[curious]", "name": "curious", "description": "Emotion: calm and reflective" },
+    { "id": "[thoughtful]", "name": "thoughtful", "description": "Emotion: calm and reflective" },
+    { "id": "[trusting]", "name": "trusting", "description": "Emotion: calm and reflective" },
+    { "id": "[excited]", "name": "excited", "description": "Emotion: high energy" },
+    { "id": "[playful]", "name": "playful", "description": "Emotion: high energy" },
+    { "id": "[amazed]", "name": "amazed", "description": "Emotion: high energy" },
+    { "id": "[optimistic]", "name": "optimistic", "description": "Emotion: high energy" },
+    { "id": "[proud]", "name": "proud", "description": "Emotion: high energy" },
+    { "id": "[critical]", "name": "critical", "description": "Emotion: heated" },
+    { "id": "[bitter]", "name": "bitter", "description": "Emotion: heated" },
+    { "id": "[anxious]", "name": "anxious", "description": "Emotion: tense" },
+    { "id": "[confused]", "name": "confused", "description": "Emotion: tense" },
+    { "id": "[tired]", "name": "tired", "description": "Emotion: low energy" },
+    { "id": "[distant]", "name": "distant", "description": "Emotion: low energy" },
+    { "id": "[hushed and reverent, like a nature documentary narrator]", "name": "hushed and reverent, like a nature documentary narrator", "description": "Written in natural language (ElevenLabs example)" },
+    { "id": "[slow and suspenseful]", "name": "slow and suspenseful", "description": "Written in natural language (ElevenLabs example)" }
+  ]
+}

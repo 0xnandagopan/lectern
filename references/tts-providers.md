@@ -19,10 +19,10 @@ Ranked by importance:
 
 | Provider | Models (as of research) | Expressiveness / style control | Timing data | Streaming | Auth from extension | Approx. price ⚠︎ | Fit for Lectern |
 |----------|------------------------|-------------------------------|-------------|-----------|---------------------|-------------------|-----------------|
-| **ElevenLabs** | `eleven_v4`, `eleven_v4_turbo`, `eleven_v3`, `eleven_multilingual_v2`, `eleven_flash_v2_5` ⚠︎ exact IDs | Very high. Large voice library with labels, voice settings (stability, style), and audio tags on v3/v4 | **Character-level** alignment via `/v1/text-to-speech/{voice_id}/stream/with-timestamps` | Yes (HTTP chunked + WebSocket) | `xi-api-key` header | **$0.08/1k chars** (v4, v3, Multilingual v2) · **$0.04/1k** (v4 Turbo, Flash) | **★ Default premium.** Best mix of quality and precise sync |
-| **Google Gemini TTS** | Gemini 3.8 Flash TTS (`v1beta`), `gemini-2.5-flash-tts` / `-pro-tts` ⚠︎ check current IDs | **Highest steerability.** Natural-language direction. Newer models take per-turn `speech_metadata` styling. 30 core prebuilt voices plus an extended voice library | **None.** The response is audio only. A community feature request for timestamps is open | Yes | Gemini API key (`x-goog-api-key`) | Token-based. Roughly cents per article ⚠︎ | **★ "Most expressive" option.** Needs estimated sync |
+| **ElevenLabs** | `eleven_v4`, `eleven_v4_turbo`, `eleven_v3`, `eleven_multilingual_v2`, `eleven_flash_v2_5` (confirmed by `GET /v1/models` in M0) | Very high. Large voice library with labels, voice settings (stability and similarity; style and speed work on v2/v3 but not v4), and audio tags on v3/v4 | **Character-level** alignment via `/v1/text-to-speech/{voice_id}/stream/with-timestamps` | Yes (HTTP chunked + WebSocket) | `xi-api-key` header | **$0.08/1k chars** (v4, v3, Multilingual v2) · **$0.04/1k** (v4 Turbo, Flash) | **★ Default premium.** Best mix of quality and precise sync |
+| **Google Gemini TTS** | `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts` (docs, M0). Older: `gemini-3.1-flash-tts-preview`, `gemini-2.5-pro-preview-tts` | **Highest steerability.** Natural-language direction. Newer models take per-turn `speech_metadata` styling. 30 core prebuilt voices plus an extended voice library | **None.** The response is audio only. A community feature request for timestamps is open | Yes | Gemini API key (`x-goog-api-key`) | Token-based. Roughly cents per article ⚠︎ | **★ "Most expressive" option.** Needs estimated sync |
 | **OpenAI** | `gpt-4o-mini-tts` (**deprecated, shuts down 2027-01-06**). Replacement is `gpt-realtime-2.1-mini` via the **Realtime API** (WebSocket/WebRTC, not `/v1/audio/speech`) | High. `instructions` (Speech API) or session prompt (Realtime) | **None** | Yes | Bearer key. Realtime needs a WebSocket session | gpt-4o-mini-tts ≈ $0.015/min. Realtime pricing ⚠︎ | **Deferred.** Only build against the Realtime API, post-v1 |
-| **Cartesia** | Sonic family | High. Emotion enum (Neutral, Happy, Excited, Calm, Serene, Curious, Sympathetic, …) and speed controls | **Word-level** (`add_timestamps`), optional phoneme timestamps | Yes (WebSocket + SSE), very low latency | API key header + `Cartesia-Version` | Credits ≈ 1 credit/char. Plans from $5/100k to $299/8M credits | Strong alternative to ElevenLabs for precise sync |
+| **Cartesia** | `sonic-3.6` (default), `sonic-3.5`, `sonic-3`, `sonic-latest` (docs, M0) | High. Emotion enum (Neutral, Happy, Excited, Calm, Serene, Curious, Sympathetic, …) and speed controls | **Word-level** (`add_timestamps`), optional phoneme timestamps | Yes (WebSocket + SSE), very low latency | `Authorization: Bearer` key + `Cartesia-Version: 2026-08-14` (docs, M0). Browsers are meant to use short-lived access tokens | Credits ≈ 1 credit/char. Plans from $5/100k to $299/8M credits | Strong alternative to ElevenLabs for precise sync |
 | **Google Cloud TTS** | Chirp 3 HD, Neural2/WaveNet, Gemini-TTS via Cloud | Medium–high | SSML `<mark>` **timepoints** on SSML-capable voices. Chirp 3 HD SSML support is limited ⚠︎ | Yes | API key possible, but service accounts are typical | Per-char, tiered by voice type ⚠︎ | Later. Heavier setup |
 | **Azure AI Speech** (now "Speech in Foundry Tools") | Neural / HD neural voices | Medium–high. **Per-voice `StyleList`** (e.g. `narration-professional`, `cheerful`, `calm`) via SSML `mstts:express-as` | **Word boundary events** via the Speech SDK | Yes | Key + region | ~$15/1M chars (neural), ~$22/1M (HD) | Later. Best "fetchable styles" story |
 | **AssemblyAI** | `AssemblyAI-TTS-1` (GA late Oct 2026) | Built for **voice agents** on phone calls. At launch: no speed control, SSML, pronunciation dictionaries or emotion tags (third-party report) | Unknown ⚠︎ | Yes (~90 ms claimed, ~159 ms measured by a third party) | API key | $15/1M chars | Low priority. Tuned for conversation, not narration |
@@ -49,9 +49,9 @@ Reasoning:
 
 | Provider | Voices: where from | Styles: what the provider offers | Catalog `source` | Shown to the user as |
 |----------|-------------------|----------------------------------|------------------|----------------------|
-| **ElevenLabs** | `GET /v2/voices` (search, filter, paginate). Returns name, description and labels (accent, age, gender, use case) | Audio tags on v3/v4 (e.g. `[whispers]`, `[excited]`) and voice settings. There is no list endpoint for tags ⚠︎ | Voices: `api`. Tags: `bundled` (from ElevenLabs docs) | Voice list filterable by the provider's labels (e.g. *narrative & story*). Optional tag picker |
-| **Gemini TTS** | Voices list endpoint under `/v1beta` for prebuilt catalog voices ⚠︎ verify shape. Core voices carry Google's descriptors (e.g. *Bright*, *Firm*, *Informative*) | Free-form natural-language direction / `speech_metadata`. There is no enumerated style list | Voices: `api`. Styles: `freeform` + Google's documented examples as suggestions | Voice list with Google's descriptor. A "Direction" text field pre-filled with Google's example styles |
-| **Cartesia** | `GET /voices` (paginated) | Emotion enum from the API schema (Neutral, Happy, Excited, Calm, Serene, Curious, Sympathetic, …) and speed | Voices: `api`. Emotions: `bundled` from the SDK/API schema | Voice list plus an emotion dropdown using Cartesia's names |
+| **ElevenLabs** | `GET /v2/voices` (search, filter, paginate). Returns name, description and labels (accent, age, gender, use case) | Audio tags on v3/v4 (e.g. `[whispers]`, `[excited]`) and voice settings. No endpoint lists tags, and the set is open: any short bracketed cue works. Models come from `GET /v1/models` (M0) | Voices and models: `api`. Tags: `bundled` suggestions from ElevenLabs docs, plus free text | Voice list filterable by the provider's labels (e.g. *narrative & story*). Optional tag picker |
+| **Gemini TTS** | `GET /v1beta/voices` with filters (`language_code`, `gender`, `persona`, `type`, `page_token`, …). 30 prebuilt voices, each with a one-word descriptor (e.g. *Bright*, *Firm*, *Informative*) in the docs. Docs only, not verified live (M0) | Free-form natural-language direction in `annotations[{type: 'speech_metadata', style}]`, plus inline `<laugh>`-style tags. There is no enumerated style list | Voices: `api`. Styles: `freeform` + Google's documented examples as suggestions | Voice list with Google's descriptor. A "Direction" text field pre-filled with Google's example styles |
+| **Cartesia** | `GET /voices` (cursor pagination with `starting_after`) | `generation_config.emotion`, a fixed enum in the API schema: 6 primary values (`neutral`, `calm`, `angry`, `content`, `sad`, `scared`) and about 60 in all. English only, beta. Speed 0.6–1.5. Docs only, not verified live (M0) | Voices: `api`. Emotions: `bundled` from the API schema | Voice list plus an emotion dropdown using Cartesia's names |
 | **Azure** (later) | `GET /tts/cognitiveservices/voices/list` | **`StyleList` per voice** (and `RolePlayList`) | `api` for both | Voice list, then that voice's own style list |
 | **OpenAI** (later) | 13 built-in voices (`alloy`, `ash`, `ballad`, `cedar`, `coral`, `echo`, `fable`, `marin`, `nova`, `onyx`, `sage`, `shimmer`, `verse`). No list endpoint | Free-form instructions | `bundled` voices, `freeform` styles | Voice list plus a "Direction" text field |
 | **Web Speech** | `speechSynthesis.getVoices()` | None. Only rate and pitch | `api` (local) | Voice list only |
@@ -72,10 +72,10 @@ Rules:
 
 | Provider | Official pricing API? | Usage / quota API? | Notes |
 |----------|----------------------|--------------------|-------|
-| ElevenLabs | **No** | **Yes.** `GET /v1/user/subscription` returns `character_count`, `character_limit`, `tier`, `next_character_count_reset_unix` | v4/v3/v2 cost 1 credit/char via API. Turbo/Flash cost 0.5 |
+| ElevenLabs | **No** | **Partly.** `GET /v1/user/subscription` returns `character_count`, `character_limit`, `tier`, `next_character_count_reset_unix`, but needs the key's `user_read` permission. A restricted key gets 401 `missing_permissions` (M0). Every TTS response carries a `character-cost` header, readable from an extension page | v4/v3/v2 cost 1 credit/char via API. Turbo/Flash cost 0.5. The M0 key was billed 0.8× those rates per code point, tags included |
 | Gemini (AI Studio key) | **No** | No (AI Studio dashboard only) ⚠︎ | Community datasets (e.g. `pydantic/genai-prices`) track Gemini token prices. TTS coverage unverified ⚠︎ |
 | OpenAI | **No.** `/v1/models` lists models without prices. Community feature requests from 2025–2026 are still open | Usage API needs an admin key, which is not suitable for an extension | Deferred provider anyway |
-| Cartesia | **No** public pricing endpoint found | Credits are plan-based. Check for a usage endpoint ⚠︎ | About 1 credit per character |
+| Cartesia | **No** public pricing endpoint found | `GET /balance` (`remaining_credits`), but only with an admin key (`sk_car_admin_…`), which an extension shouldn't hold. Docs only (M0) | About 1 credit per character |
 | Azure | **Yes.** Public, no-auth Retail Prices API: `https://prices.azure.com/api/retail/prices` (filter by service/meter) | Via Azure Cost Management (needs auth). Not used | Later provider |
 | Google Cloud TTS | **Yes.** Cloud Billing Catalog API `GET cloudbilling.googleapis.com/v1/services/{id}/skus` (and the v2beta Pricing API). Needs an API key with that API enabled | Not used | Later provider |
 
@@ -94,7 +94,9 @@ Where a usage API exists (ElevenLabs `user/subscription` today), the player show
 
 ## 6. `TTSProvider` adapter contract
 
-Every provider is wrapped in the same interface so the player and sync engine are provider-agnostic.
+Every provider is wrapped in the same interface so the player and sync engine are provider-agnostic. The code lives in `src/shared/providers/types.ts`; keep the two in sync.
+
+M0 spike additions, marked `// M0` below: ElevenLabs models differ in cost (Flash and Turbo bill half), request limit (5,000 to 100,000 chars), speed support (none on v4) and tag support (v3 and v4 only), so the model is a user choice: `TTSModel`, `listModels?()` and `SynthesisRequest.modelId`. `StyleCatalog.appliesToModels` says which models honour the styles. `RateEntry` was named but not defined.
 
 ```ts
 type TimingGranularity = 'char' | 'word' | 'none';
@@ -118,6 +120,17 @@ interface Voice {
   previewUrl?: string;
 }
 
+interface TTSModel {                 // M0
+  id: string;
+  name: string;                      // provider's own name
+  description?: string;
+  maxCharsPerRequest: number;
+  costMultiplier?: number;           // billed units per input char, when the provider says
+  supportsStyles: boolean;           // reads the provider's tags or direction
+  supportsSpeed: boolean;            // native speed setting works
+  languages: string[];
+}
+
 interface StyleOption {
   id: string;                        // value sent to the provider
   name: string;                      // provider's own name, shown verbatim
@@ -129,16 +142,18 @@ interface StyleCatalog {
   options: StyleOption[];            // empty for 'none'; suggestions for 'freeform'
   fetchedAt: number;
   docsUrl?: string;                  // for bundled catalogs
+  appliesToModels?: string[];        // M0. Absent = every model
 }
 
 interface StyleSelection {
   optionId?: string;                 // for enum / tags
-  freeform?: string;                 // for freeform providers
+  freeform?: string;                 // for freeform providers and open-ended tags
 }
 
 interface SynthesisRequest {
   text: string;                      // one chunk (1..n sentences)
   voiceId: string;
+  modelId?: string;                  // M0. A TTSModel.id; absent = adapter default
   style: StyleSelection;
   speed?: number;                    // native speed if supported; else player playbackRate
   signal: AbortSignal;               // cancel on skip/stop/voice change
@@ -157,12 +172,21 @@ interface SynthesisResult {
 
 interface UsageInfo { used: number; limit: number | null; unit: 'chars' | 'credits'; resetsAt?: number; }
 
+interface RateEntry {                // M4. Smallest shape RateService needs
+  providerId: string; modelId: string;
+  unit: 'chars' | 'credits' | 'tokens';
+  usdPerThousand: number;
+  source: 'official' | 'lectern' | 'bundled' | 'user';
+  asOf: string;
+}
+
 interface TTSProvider {
   id: 'elevenlabs' | 'gemini' | 'cartesia' | 'webspeech' | string;
   displayName: string;
   capabilities: ProviderCapabilities;
   validateKey(key: string): Promise<{ ok: boolean; message?: string }>;
   listVoices(opts?: { refresh?: boolean }): Promise<Voice[]>;
+  listModels?(opts?: { refresh?: boolean }): Promise<TTSModel[]>;  // M0. Single-model providers omit it
   listStyles(voiceId: string, opts?: { refresh?: boolean }): Promise<StyleCatalog>;
   synthesize(req: SynthesisRequest): Promise<SynthesisResult>;
   getUsage?(): Promise<UsageInfo | null>;              // post-v1 (M4). ElevenLabs: /v1/user/subscription
@@ -173,17 +197,20 @@ interface TTSProvider {
 Notes:
 - Cost estimation is done by a separate `RateService` (bundled + remote `rates.json` + official APIs + user overrides). It isn't part of each adapter, because most providers have no pricing API.
 - Web Speech is a special adapter. It doesn't produce an audio stream, it drives `speechSynthesis` directly. It implements a `PlaybackDriver`-compatible shim (see [architecture.md §4](architecture.md#4-audio-pipeline)).
-- ElevenLabs returns character alignment. The adapter groups it into word `TimingMark`s using the same word segmentation the highlighter uses.
+- ElevenLabs returns character alignment. The adapter maps `alignment` (the input, one entry per code point) to source offsets, groups it into word `TimingMark`s with a pluggable word segmenter (Intl.Segmenter until the text pipeline's lands), and corrects words around expanded tokens with `normalized_alignment`. See [spike-findings.md](spike-findings.md#q4-elevenlabs-alignment-to-source-text).
+- `TimingMark` offsets are UTF-16 code units, so they index JavaScript strings directly.
 - API keys are read only in extension-origin contexts and never enter the content script or page.
 
 ## 7. Things to verify in the M0 spike
 
-- [ ] ElevenLabs: exact v4 model IDs, per-request char limits per model, alignment field names, and `alignment` vs `normalized_alignment` mapping to source text.
-- [ ] ElevenLabs: is there an official list of audio tags (an endpoint or docs page) to build the bundled tag catalog from?
-- [ ] Gemini: current TTS model IDs (3.8 Flash TTS vs 2.5), the `speech_metadata` request shape, the voices-list endpoint response (does it include descriptors?), output format (raw PCM?) and max input length.
-- [ ] Cartesia: current API version header, timestamp event shape, whether the emotion enum is exposed via the API, and whether there's a usage endpoint.
+Answers are in [spike-findings.md](spike-findings.md).
+
+- [x] ElevenLabs: exact v4 model IDs, per-request char limits per model, alignment field names, and `alignment` vs `normalized_alignment` mapping to source text. (Live, M0.)
+- [x] ElevenLabs: is there an official list of audio tags (an endpoint or docs page) to build the bundled tag catalog from? No endpoint; a docs page and a blog list, and the set is open. (Docs, M0.)
+- [x] Gemini: current TTS model IDs (3.8 Flash TTS vs 2.5), the `speech_metadata` request shape, the voices-list endpoint response (does it include descriptors?), output format (raw PCM?) and max input length. (Docs only, not verified live.)
+- [x] Cartesia: current API version header, timestamp event shape, whether the emotion enum is exposed via the API, and whether there's a usage endpoint. (Docs only, not verified live.)
 - [ ] Web Speech: `boundary` event reliability for the default voices on Chrome and Firefox (Linux, macOS, Windows).
-- [ ] Each provider callable via `fetch` from the player frame / background with host permissions, with no CORS surprises.
+- [ ] Each provider callable via `fetch` from the player frame / background with host permissions, with no CORS surprises. ElevenLabs: yes from a Chrome extension page, even with no host permissions (`Access-Control-Allow-Origin: *`, any request header). Firefox not tested.
 - [ ] Whether `pydantic/genai-prices` (or similar) covers TTS models well enough to seed `rates.json` automatically.
 
 ## 8. Sources
