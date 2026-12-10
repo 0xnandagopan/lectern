@@ -5,12 +5,9 @@ import {
   WORD_HIGHLIGHT,
   type HighlightEnv,
 } from '@/shared/highlight/highlighter';
-import {
-  findDemoTextNode,
-  pickLocale,
-  sentenceSpansInTextNode,
-  wordRangeIn,
-} from '@/shared/highlight/paragraph-ranges';
+import { pickLocale, wordRangeIn } from '@/shared/highlight/paragraph-ranges';
+import { spokenSpans } from '@/shared/player/page-session';
+import { buildReadingModel } from '@/shared/text';
 import { DEFAULT_BAND, ScrollFollower, scrollDeltaFor } from '@/shared/highlight/scroll-follower';
 
 function fakeEnv() {
@@ -22,13 +19,8 @@ function fakeEnv() {
   return { env, entries };
 }
 
-function paragraph(html: string): Text {
-  document.body.innerHTML = html;
-  return findDemoTextNode(document)!;
-}
-
 const PARAGRAPH = `<article><p class="byline">By Someone</p><p>
-  Reading aloud is older than silent reading. For most of history, a page
+  Reading aloud is older than silent reading. For most of history, a <em>page</em>
   was something you heard. Monks read under their breath.
 </p></article>`;
 
@@ -61,38 +53,19 @@ describe('Highlighter', () => {
   });
 });
 
-describe('sentence ranges over one text node', () => {
-  it('finds the first long paragraph, skipping short ones', () => {
-    const node = paragraph(PARAGRAPH);
-    expect(node.data).toContain('Reading aloud');
-  });
+describe('word ranges over the TextMap', () => {
+  it('maps a word boundary inside a spoken span to a range, across inline elements', () => {
+    document.body.innerHTML = PARAGRAPH;
+    const model = buildReadingModel(document, { useReadability: false });
+    const [span] = spokenSpans(model).filter((s) => s.text.startsWith('For most'));
 
-  it('splits sentences across source line breaks with exact offsets', () => {
-    const node = paragraph(PARAGRAPH);
-    const spans = sentenceSpansInTextNode(node, 'en');
-
-    expect(spans.map((s) => s.text)).toEqual([
-      'Reading aloud is older than silent reading.',
-      'For most of history, a page   was something you heard.',
-      'Monks read under their breath.',
-    ]);
-    for (const span of spans) {
-      expect(node.data.slice(span.start, span.end).replace(/\s/g, ' ')).toBe(span.text);
-      expect(span.range.startContainer).toBe(node);
-      expect([span.range.startOffset, span.range.endOffset]).toEqual([span.start, span.end]);
-    }
-  });
-
-  it('maps a word boundary to a range inside the sentence', () => {
-    const node = paragraph(PARAGRAPH);
-    const [, second] = sentenceSpansInTextNode(node, 'en');
-
-    const word = wordRangeIn(second!, 4, 4)!;
-    expect(node.data.slice(word.startOffset, word.endOffset)).toBe('most');
+    expect(span!.text).toBe('For most of history, a page   was something you heard.');
+    expect(wordRangeIn(model.textMap, span!, 4, 4)!.toString()).toBe('most');
     // Missing charLength: read to the next space.
-    const guessed = wordRangeIn(second!, 12, 0)!;
-    expect(node.data.slice(guessed.startOffset, guessed.endOffset)).toBe('history,');
-    expect(wordRangeIn(second!, 999, 3)).toBeNull();
+    expect(wordRangeIn(model.textMap, span!, 12, 0)!.toString()).toBe('history,');
+    // A word inside <em> is still one range.
+    expect(wordRangeIn(model.textMap, span!, 23, 4)!.toString()).toBe('page');
+    expect(wordRangeIn(model.textMap, span!, 999, 3)).toBeNull();
   });
 });
 

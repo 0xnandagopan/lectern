@@ -101,9 +101,10 @@ describe('SentenceEngine', () => {
     expect(speaker.calls).toEqual(['Only.', 'Only.']);
   });
 
-  it('reports speaker errors and recovers on the next play', () => {
+  it('reports speaker errors and retries the failed sentence on the next play', () => {
     const { engine, speaker, events } = setup();
     engine.play();
+    speaker.finish();
     speaker.current!.onError('speech-timeout', 'no start');
     expect(events.slice(-2)).toEqual([
       { type: 'error', code: 'speech-timeout', message: 'no start' },
@@ -111,6 +112,57 @@ describe('SentenceEngine', () => {
     ]);
     engine.play();
     expect(engine.state).toBe('playing');
+    expect(speaker.calls).toEqual(['One.', 'Two.', 'Two.']);
+  });
+
+  it('seeks: cancels the current sentence and plays from the new one', () => {
+    const { engine, speaker, events } = setup();
+    engine.play();
+    const first = speaker.current!;
+    engine.seek(2);
+    // The cancelled sentence's callbacks are gone.
+    expect(speaker.current).not.toBe(first);
+    expect(engine.index).toBe(2);
+    speaker.finish();
+
+    expect(speaker.calls).toEqual(['One.', 'Three.']);
+    expect(events.filter((e) => e.type === 'sentence-start')).toEqual([{ type: 'sentence-start', index: 2 }]);
+    expect(engine.state).toBe('ended');
+  });
+
+  it('seeks without playing, then plays from there', () => {
+    const { engine, speaker, events } = setup();
+    engine.seek(1, false);
+    expect(engine.state).toBe('paused');
+    expect(speaker.calls).toEqual([]);
+    expect(events.at(-1)).toEqual({ type: 'state', state: 'paused' });
+
+    engine.play();
+    expect(speaker.calls).toEqual(['Two.']);
+  });
+
+  it('plays from the seek target after speech was refused', () => {
+    const { engine, speaker } = setup();
+    engine.seek(2);
+    // Chrome refuses speech before the frame has had a click.
+    speaker.current!.onError('speech-error', 'not-allowed');
+    expect(engine.state).toBe('error');
+    engine.play();
+    expect(speaker.calls).toEqual(['Three.', 'Three.']);
+  });
+
+  it('ignores out-of-range seeks and errors when nothing is loaded', () => {
+    const { engine, speaker } = setup();
+    engine.seek(3);
+    engine.seek(-1);
+    engine.seek(1.5);
+    expect(speaker.calls).toEqual([]);
+    expect(engine.state).toBe('idle');
+
+    const events: FrameToPage[] = [];
+    const empty = new SentenceEngine((m) => events.push(m), () => speaker);
+    empty.seek(0);
+    expect(events[0]).toMatchObject({ type: 'error', code: 'not-loaded' });
   });
 
   it('errors when nothing is loaded or the driver is missing', () => {

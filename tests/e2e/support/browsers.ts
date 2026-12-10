@@ -40,6 +40,11 @@ export interface ExtensionSession {
    * BiDi refuses to navigate to extension pages.
    */
   extensionUrl?: (file: string) => string;
+  /**
+   * Runs `fn` in the extension's background service worker. Chromium only:
+   * WebDriver BiDi gives Puppeteer no handle on Firefox's background page.
+   */
+  evaluateInBackground?: <T>(fn: (arg: string) => T, arg: string) => Promise<T>;
   newPage(): Promise<TestPage>;
   /** Console lines from every page opened in this session. */
   logs: string[];
@@ -104,20 +109,19 @@ export async function launchChromium(
   const logs: string[] = [];
   context.on('console', (msg) => logs.push(`[${msg.type()}] ${msg.text()}`));
 
+  const backgroundWorker = async () =>
+    context.serviceWorkers()[0] ??
+    (await context.waitForEvent('serviceworker', { timeout: LAUNCH_TIMEOUT_MS }));
   const extensionId = await closeOnError(
     () => context.close(),
-    async () => {
-      const worker =
-        context.serviceWorkers()[0] ??
-        (await context.waitForEvent('serviceworker', { timeout: LAUNCH_TIMEOUT_MS }));
-      return new URL(worker.url()).host;
-    },
+    async () => new URL((await backgroundWorker()).url()).host,
   );
 
   return {
     browserName: 'chromium',
     extensionId,
     extensionUrl: (file) => `chrome-extension://${extensionId}/${file}`,
+    evaluateInBackground: async (fn, arg) => (await backgroundWorker()).evaluate(fn, arg),
     logs,
     newPage: async () => {
       const page = await context.newPage();

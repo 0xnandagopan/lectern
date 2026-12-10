@@ -126,6 +126,44 @@ exports[`fixture news-ja > extracts the article and matches the snapshot 1`] = `
 }
 `;
 
+exports[`fixture newsletter-one-line-paragraphs > extracts the article and matches the snapshot 1`] = `
+{
+  "blockKinds": [
+    "heading",
+    "paragraph",
+  ],
+  "chunks": [
+    "0-1 (34 chars)",
+    "1-21 (1248 chars)",
+  ],
+  "extraction": {
+    "droppedChars": 0,
+    "droppedTextNodes": 0,
+    "probablyReaderable": true,
+    "source": "readability",
+    "title": "Notes From a Small Weather Station · The Rain Gauge",
+  },
+  "firstSentences": [
+    "Notes From a Small Weather Station",
+    "Every station starts with a fence post.",
+    "Mine was the one by the shed, because it caught the rain before the roof did.",
+    "I bought a plastic gauge, a cheap thermometer, and a notebook with a green cover.",
+    "The plan was to write down three numbers every morning before breakfast.",
+  ],
+  "headings": [
+    "Notes From a Small Weather Station",
+  ],
+  "rangeMismatches": [],
+  "sentenceCount": 21,
+  "skipped": [
+    "caption: The gauge on the fence post, the first morning.",
+    "caption: Page one of the green notebook.",
+    "caption: Rainfall by week, drawn by hand.",
+  ],
+  "wordCount": 242,
+}
+`;
+
 exports[`fixture simple-article > extracts the article and matches the snapshot 1`] = `
 {
   "blockKinds": [

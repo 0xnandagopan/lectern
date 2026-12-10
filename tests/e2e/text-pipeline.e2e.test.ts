@@ -29,6 +29,12 @@ const EXPECTED: Record<string, { sentences: number; firstSentence: string; range
     firstSentence: 'Debouncing Input Without Losing Keystrokes',
     rangeMismatches: 0,
   },
+  // One sentence per <p>, with figures between (the M0 regression).
+  'newsletter-one-line-paragraphs': {
+    sentences: 21,
+    firstSentence: 'Notes From a Small Weather Station',
+    rangeMismatches: 0,
+  },
   // One sentence holds a ruby annotation, which the range covers but the text skips.
   'news-ja': { sentences: 20, firstSentence: '商店街に小さな図書館が開館　空き店舗を活用', rangeMismatches: 1 },
 };

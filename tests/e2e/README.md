@@ -68,6 +68,16 @@ The e2e build's content script also installs a test bridge
 JSON result. `clickInFrame()` clicks an element inside the frame with a real
 mouse click, which counts as a user gesture in the frame.
 
+The hooks also report every span loaded into the player
+(`data-lectern-e2e-spans`) and every `sentence-start` index since the last
+load (`data-lectern-e2e-started`), so a test can check that the whole article
+was read in order. `command(page, { cmd: 'toolbar' })` runs what a repeat
+toolbar click runs in the content script. To test the background's side of a
+toolbar click on Chromium, call `session.evaluateInBackground()`: in e2e
+builds the service worker exposes the click handler as
+`lecternE2eToolbarClick(tab)`. Firefox has no equivalent, because WebDriver
+BiDi gives Puppeteer no handle on the background page.
+
 Two driver quirks matter for the spike probes:
 
 - Playwright and Puppeteer both give the page a user gesture whenever they

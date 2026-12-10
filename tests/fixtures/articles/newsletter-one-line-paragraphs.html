@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Notes From a Small Weather Station · The Rain Gauge</title>
+    <link rel="icon" href="data:," />
+    <!--
+      Regression fixture with the structure of a newsletter post where every
+      sentence is its own <p>: a hero figure with a caption first, short
+      paragraphs right after each figure, a related-post embed and a
+      subscribe box. The prose is original placeholder text.
+    -->
+    <style>
+      body { font: 18px/1.6 Georgia, serif; margin: 0; color: #222; background: #fff; }
+      .topbar { background: #f4f4f4; padding: 0.6rem 1.5rem; font: 14px sans-serif; }
+      .post { max-width: 38rem; margin: 2rem auto; padding: 0 1.5rem; }
+      .post-title { font-size: 2rem; margin-bottom: 0.25rem; }
+      .subtitle { font-weight: normal; color: #555; margin-top: 0; }
+      .post-meta { font: 14px sans-serif; color: #777; }
+      .captioned-image-container { margin: 1.5rem 0; }
+      .image-caption { font-size: 0.85rem; color: #666; }
+      .checklist { border: 1px solid #ddd; padding: 0.75rem 1rem; margin: 1.5rem 0; }
+      /* Spans turned into lines by CSS (issue #6). */
+      .checklist-line { display: block; }
+      .embedded-post-wrap { border: 1px solid #ddd; padding: 0.75rem; font: 14px sans-serif; }
+      .subscribe-widget { background: #f4f4f4; padding: 1rem; font: 14px sans-serif; }
+    </style>
+  </head>
+  <body>
+    <div class="topbar"><a href="#">The Rain Gauge</a> · <a href="#">Archive</a> · <a href="#">About</a></div>
+
+    <article class="post">
+      <div class="post-header">
+        <h1 class="post-title">Notes From a Small Weather Station</h1>
+        <h3 class="subtitle">What a year of writing down the sky taught me</h3>
+        <div class="post-meta">By R. Placeholder · Oct 2 · 9 min read</div>
+      </div>
+
+      <div class="available-content">
+        <div class="body markup">
+          <div class="captioned-image-container">
+            <figure>
+              <a class="image-link" href="#">
+                <div class="image2-inset">
+                  <picture>
+                    <img
+                      src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='560' height='200'%3E%3Crect width='560' height='200' fill='%23cfd8dc'/%3E%3C/svg%3E"
+                      alt="A grey box standing in for a photo of a rain gauge"
+                      width="560"
+                      height="200"
+                    />
+                  </picture>
+                </div>
+              </a>
+              <figcaption class="image-caption">The gauge on the fence post, the first morning.</figcaption>
+            </figure>
+          </div>
+
+          <p>Every station starts with a fence post.</p>
+          <p>Mine was the one by the shed, because it caught the rain before the roof did.</p>
+          <p>I bought a plastic gauge, a cheap thermometer, and a notebook with a green cover.</p>
+          <p>The plan was to write down three numbers every morning before breakfast.</p>
+          <p>It sounded easy.</p>
+          <p>It was not easy, but it was worth doing for reasons I did not expect at the start.</p>
+
+          <div class="captioned-image-container">
+            <figure>
+              <img
+                src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='560' height='160'%3E%3Crect width='560' height='160' fill='%23d7ccc8'/%3E%3C/svg%3E"
+                alt="A grey box standing in for a photo of a notebook"
+                width="560"
+                height="160"
+              />
+              <figcaption class="image-caption">Page one of the green notebook.</figcaption>
+            </figure>
+          </div>
+
+          <p>The first month was mostly guesses.</p>
+          <p>I read the thermometer in the shade some days and in the sun on others, and the numbers jumped around.</p>
+          <p>A neighbour who had kept records for decades told me to pick one spot and never move it.</p>
+          <p>That single rule fixed half of my mistakes overnight.</p>
+
+          <div class="checklist">
+            <span class="checklist-line">Same spot every day</span>
+            <span class="checklist-line">Same time every morning</span>
+          </div>
+
+          <p>By the second month the notebook started to show patterns I could not see from the window.</p>
+          <p>Cold mornings came after clear nights.</p>
+          <p>Wet weeks came in pairs, as if the sky needed a second try to finish its work.</p>
+
+          <div class="captioned-image-container">
+            <figure>
+              <img
+                src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='560' height='160'%3E%3Crect width='560' height='160' fill='%23c8e6c9'/%3E%3C/svg%3E"
+                alt="A grey box standing in for a chart of rainfall"
+                width="560"
+                height="160"
+              />
+              <figcaption class="image-caption">Rainfall by week, drawn by hand.</figcaption>
+            </figure>
+          </div>
+
+          <p>Then came the dry spell.</p>
+          <p>For six weeks the gauge stayed empty, and I wrote a zero every morning anyway.</p>
+          <p>Those zeros turned out to be the most useful page in the whole book.</p>
+          <p>When the rain came back, I knew exactly how long it had been gone.</p>
+          <p>I still keep the notebook, and I still go out to the fence post before breakfast.</p>
+
+          <div class="embedded-post-wrap">
+            <div class="embedded-post">
+              <a class="embedded-post-title" href="#">Related: Building a Wind Vane From a Coat Hanger</a>
+              <div class="embedded-post-body">A quick weekend project for the curious.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="subscribe-widget">
+        <p class="subscribe-text">Subscribe to get the next issue by email.</p>
+        <form><input type="email" placeholder="Type your email" /><button type="button">Subscribe</button></form>
+      </div>
+    </article>
+
+    <script>
+      // `?select=<n>` selects the middle of the nth body paragraph (1-based)
+      // before the content script runs, for the "read from here" test.
+      const n = Number(new URLSearchParams(location.search).get('select'));
+      if (n > 0) {
+        const p = document.querySelectorAll('.body.markup > p')[n - 1];
+        const text = p && p.firstChild;
+        if (text) getSelection().setBaseAndExtent(text, 4, text, 12);
+      }
+    </script>
+  </body>
+</html>

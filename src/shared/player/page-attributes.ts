@@ -24,6 +24,10 @@ export const ATTR = {
 export const E2E_ATTR = {
   /** JSON: widest line box of every sentence, `[x, y, width, height]`. */
   sentenceRects: 'data-lectern-e2e-sentence-rects',
+  /** JSON: the text of every span loaded into the player. */
+  spans: 'data-lectern-e2e-spans',
+  /** JSON: every `sentence-start` index since the last load, in order. */
+  started: 'data-lectern-e2e-started',
   /** Prefix: `<prefix><probe name>` holds a frame probe's JSON result. */
   frameProbe: 'data-lectern-e2e-frame-probe-',
   /** Prefix for probes run in the content script itself. */

@@ -29,11 +29,14 @@ describe.each(Object.entries(PRODUCTION_BUILDS))('%s production manifest', (brow
     const player = (await readdir(chunks)).filter((f) => f.startsWith('player-'));
     const playerCode = await Promise.all(player.map((f) => readFile(path.join(chunks, f), 'utf8')));
 
+    const background = await readFile(path.join(dir, 'background.js'), 'utf8');
+
     expect(player).toHaveLength(1);
     for (const code of [content, ...playerCode]) {
       expect(code).not.toContain('lectern-e2e');
       expect(code).not.toContain('lectern-autoprobe');
     }
+    expect(background).not.toContain('lecternE2eToolbarClick');
   });
 
   it('ships the content script file that the background injects', async () => {

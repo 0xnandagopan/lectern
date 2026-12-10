@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   CONNECT_TYPE,
+  MAX_SENTENCES,
+  MAX_SENTENCE_LENGTH,
   PROTOCOL_VERSION,
   isHello,
   parseConnect,
@@ -37,6 +39,27 @@ describe('parsePageToFrame', () => {
       parsePageToFrame({ type: 'load', sentences: ['A.', 'B.'], lang: 'en', driver: 'timer', msPerChar: 20 }),
     ).toEqual({ type: 'load', sentences: ['A.', 'B.'], lang: 'en', driver: 'timer', msPerChar: 20 });
     expect(parsePageToFrame({ type: 'probe', name: 'audio' })).toEqual({ type: 'probe', name: 'audio' });
+    expect(parsePageToFrame({ type: 'seek', index: 12, play: true, extra: 1 })).toEqual({
+      type: 'seek',
+      index: 12,
+      play: true,
+    });
+  });
+
+  it('rejects bad seeks', () => {
+    expect(parsePageToFrame({ type: 'seek', index: -1, play: true })).toBeNull();
+    expect(parsePageToFrame({ type: 'seek', index: 1.5, play: true })).toBeNull();
+    expect(parsePageToFrame({ type: 'seek', index: '3', play: true })).toBeNull();
+    expect(parsePageToFrame({ type: 'seek', index: MAX_SENTENCES, play: true })).toBeNull();
+    expect(parsePageToFrame({ type: 'seek', index: 3 })).toBeNull();
+    expect(parsePageToFrame({ type: 'seek', index: 3, play: 'yes' })).toBeNull();
+  });
+
+  it('accepts a load at the limits and rejects one past them', () => {
+    const load = { type: 'load', lang: 'en', driver: 'timer' };
+    expect(parsePageToFrame({ ...load, sentences: Array(MAX_SENTENCES).fill('A.') })).not.toBeNull();
+    expect(parsePageToFrame({ ...load, sentences: Array(MAX_SENTENCES + 1).fill('A.') })).toBeNull();
+    expect(parsePageToFrame({ ...load, sentences: ['x'.repeat(MAX_SENTENCE_LENGTH)] })).not.toBeNull();
   });
 
   it('rejects bad loads and unknown types', () => {
@@ -47,8 +70,7 @@ describe('parsePageToFrame', () => {
     expect(parsePageToFrame({ ...load, msPerChar: -1 })).toBeNull();
     expect(parsePageToFrame({ ...load, sentences: ['x'.repeat(10_001)] })).toBeNull();
     expect(parsePageToFrame({ type: 'probe', name: 'eval' })).toBeNull();
-    expect(parsePageToFrame({ type: 'seek' })).toBeNull();
-    expect(parsePageToFrame([{ type: 'play' }])).toBeNull();
+        expect(parsePageToFrame([{ type: 'play' }])).toBeNull();
   });
 });
 
