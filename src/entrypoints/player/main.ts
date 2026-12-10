@@ -236,17 +236,28 @@ acceptConnection(window, (port) => {
     rebuildSpeaker();
   };
 
-  const play = async () => {
+  /**
+   * Bumped by Stop, which runs at once rather than in the queue. A Play or
+   * seek queued before the Stop click (`at`) sees the change and does nothing.
+   */
+  let stops = 0;
+  const stop = () => {
+    stops++;
+    engine.stop();
+  };
+
+  const play = async (at: number) => {
+    if (stops !== at) return;
     if (engine.state !== 'playing') await applySettingsChanges();
-    engine.play();
+    if (stops === at) engine.play();
   };
 
-  const toggle = async () => {
+  const toggle = async (at: number) => {
     if (engine.state === 'playing') engine.pause();
-    else await play();
+    else await play(at);
   };
 
-  const handle = async (message: PageToFrame) => {
+  const handle = async (message: PageToFrame, at: number) => {
     switch (message.type) {
       case 'load':
         await Promise.all([settingsReady, trustReady]);
@@ -257,13 +268,15 @@ acceptConnection(window, (port) => {
         setStatus(engine.loaded ? (notice ?? STATUS_TEXT[engine.state]) : 'No article text found');
         break;
       case 'play':
-        await play();
+        await play(at);
         break;
       case 'seek':
         // The engine cancels the speaker before it moves. For ElevenLabs
         // that aborts in-flight and prefetched requests, and the next speak
         // starts a new group at the target sentence.
+        if (stops !== at) break;
         await applySettingsChanges();
+        if (stops !== at) break;
         engine.seek(message.index, message.play);
         if (!message.play && engine.state === 'paused' && engine.index === message.index) {
           setStatus(`Ready at sentence ${message.index + 1}`);
@@ -273,7 +286,7 @@ acceptConnection(window, (port) => {
         engine.pause();
         break;
       case 'stop':
-        engine.stop();
+        stop();
         break;
       case 'probe':
         // Spike probes exist in e2e builds only.
@@ -295,7 +308,9 @@ acceptConnection(window, (port) => {
 
   port.onmessage = (event: MessageEvent) => {
     const message = parsePageToFrame(event.data);
-    if (message) enqueue(() => handle(message));
+    if (!message) return;
+    const at = stops;
+    enqueue(() => handle(message, at));
   };
 
   // Turning ElevenLabs off (or removing the key or its permission) stops
@@ -314,13 +329,18 @@ acceptConnection(window, (port) => {
       if (wasPlaying) showAlert('ElevenLabs is off now. Press Play to go on with the browser voice.');
     });
 
-  playButton.addEventListener('click', () => enqueue(toggle));
-  stopButton.addEventListener('click', () => engine.stop());
+  playButton.addEventListener('click', () => {
+    const at = stops;
+    enqueue(() => toggle(at));
+  });
+  // Not queued: Stop acts at once, and a Play still waiting on settings drops out.
+  stopButton.addEventListener('click', stop);
   fallbackButton.addEventListener('click', () => {
     useBrowserVoice = true;
     rebuildSpeaker();
     showAlert(null);
-    enqueue(play);
+    const at = stops;
+    enqueue(() => play(at));
   });
   settingsButton.addEventListener('click', () => {
     openOptions().catch((error: unknown) => {

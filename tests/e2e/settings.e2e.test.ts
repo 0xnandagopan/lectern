@@ -261,6 +261,29 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s settings and providers',
     }
   });
 
+  it('Stop wins over a Play that is still waiting for new settings', async () => {
+    const page = await pageWithStorage({});
+    // Saved settings make the next Play read storage before it starts.
+    await storageSet(page, {
+      [E2E_ELEVENLABS_BASE_KEY]: mock.origin,
+      settings: ELEVENLABS_SETTINGS,
+      apiKeys: { elevenlabs: FAKE_KEY },
+    });
+    await page.evaluateInFrame(
+      PLAYER,
+      () => {
+        document.querySelector<HTMLButtonElement>('#play')!.click();
+        document.querySelector<HTMLButtonElement>('#stop')!.click();
+        return '';
+      },
+      '',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    findings.stopDuringPlay = { state: await attr(page, ATTR.state), requests: mock.requests.length };
+    expect(await attr(page, ATTR.state)).toBe('idle');
+    expect(mock.requests.filter((r) => r.method === 'POST')).toEqual([]);
+  });
+
   it('stops ElevenLabs requests as soon as the settings turn it off', async () => {
     const page = await pageWithStorage({ settings: ELEVENLABS_SETTINGS, apiKeys: { elevenlabs: FAKE_KEY } });
     await pressPlay(page);
