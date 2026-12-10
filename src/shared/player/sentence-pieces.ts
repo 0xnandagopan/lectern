@@ -1,8 +1,10 @@
 /**
  * Splits sentences that are too long for one provider request into pieces,
  * and drives a speaker over the pieces while the engine still sees whole
- * sentences. The page accepts sentences of up to 10,000 chars, while a
- * single ElevenLabs request can be limited to 5,000 (eleven_v3).
+ * sentences. The content script already sends spans of at most 1,500
+ * chars (page-session.ts), but a load may carry up to
+ * `MAX_SENTENCE_LENGTH` (10,000) per sentence, while a single ElevenLabs
+ * request can be limited to 5,000 (eleven_v3). This keeps that limit here.
  */
 import type { SentenceSpeaker, SpeakCallbacks } from './speakers';
 

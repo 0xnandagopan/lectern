@@ -20,6 +20,8 @@ export interface MockRequest {
   key: string | null;
   text?: string;
   modelId?: string;
+  /** The client went away before the answer was sent (an aborted fetch). */
+  aborted?: boolean;
 }
 
 export interface ElevenLabsMock {
@@ -28,6 +30,8 @@ export interface ElevenLabsMock {
   /** When set, every call answers with this status and ElevenLabs-style error body. */
   failWith: { status: number; code: string; message: string } | null;
   secondsPerChar: number;
+  /** Wait before each speech answer, so a test can act while requests are in flight. */
+  delayMs: number;
   close(): Promise<void>;
 }
 
@@ -59,6 +63,7 @@ export async function startElevenLabsMock(): Promise<ElevenLabsMock> {
     requests: [],
     failWith: null,
     secondsPerChar: 0.03,
+    delayMs: 0,
     close: async () => {},
   };
 
@@ -89,6 +94,16 @@ export async function startElevenLabsMock(): Promise<ElevenLabsMock> {
       const body = JSON.parse(await bodyOf(req)) as { text: string; model_id: string };
       record.text = body.text;
       record.modelId = body.model_id;
+      if (mock.delayMs > 0) {
+        res.once('close', () => {
+          if (!res.writableFinished) record.aborted = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, mock.delayMs));
+        if (record.aborted || res.destroyed) {
+          record.aborted = true;
+          return;
+        }
+      }
       const chars = [...body.text];
       const step = mock.secondsPerChar;
       const copies = Math.max(1, Math.ceil((chars.length * step) / TONE_SECONDS));

@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ATTR } from '@/shared/player/page-attributes';
+import { ATTR, E2E_ATTR } from '@/shared/player/page-attributes';
 import { E2E_ELEVENLABS_BASE_KEY } from '@/shared/providers/elevenlabs/extension-provider';
 import { artifactPath, launchers, type BrowserName, type ExtensionSession, type TestPage } from './support/browsers';
 import { startElevenLabsMock, type ElevenLabsMock } from './support/elevenlabs-mock';
@@ -78,6 +78,7 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s settings and providers',
   beforeEach(() => {
     mock.requests.length = 0;
     mock.failWith = null;
+    mock.delayMs = 0;
   });
   afterEach(async () => {
     await Promise.all(pages.splice(0).map((p) => p.close().catch(() => {})));
@@ -174,12 +175,13 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s settings and providers',
     expect(tts.length).toBeGreaterThanOrEqual(1);
     expect(tts[0]!.key).toBe(FAKE_KEY);
     expect(tts[0]!.modelId).toBe('eleven_v4_turbo');
-    expect(tts[0]!.text).toBe('Reading aloud is older than silent reading.');
+    const spans = JSON.parse((await attr(page, E2E_ATTR.spans)) ?? '[]') as string[];
+    expect(tts[0]!.text).toBe(spans[0]);
     if (browserName === 'chromium') {
       expect(await attr(page, ATTR.error)).toBeNull();
       // Sentence 1 comes from the second request: events cross the group boundary.
       await waitForAttr(page, ATTR.sentence, '1', 20_000);
-      expect(tts[1]!.text).toMatch(/^For most of history/);
+      expect(tts[1]!.text!.startsWith(spans[1]!)).toBe(true);
       await page.waitForSelector(`html[${ATTR.word}^="1:"]`, 5_000);
       await page.screenshot(await artifactPath(`${browserName}-elevenlabs-sentence-1.png`));
     } else {
@@ -227,6 +229,36 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s settings and providers',
     const calls = mock.requests.length;
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(mock.requests.length).toBe(calls);
+  });
+
+  it('a seek mid-group aborts in-flight and prefetched requests and starts a group at the target', async () => {
+    const page = await pageWithStorage({ settings: ELEVENLABS_SETTINGS, apiKeys: { elevenlabs: FAKE_KEY } });
+    const spans = JSON.parse((await attr(page, E2E_ATTR.spans)) ?? '[]') as string[];
+    expect(spans.length).toBeGreaterThan(6);
+    mock.delayMs = 4_000;
+    await pressPlay(page);
+    // The head request (span 0) and the prefetch of the next group are both waiting.
+    await expect.poll(() => mock.requests.filter((r) => r.method === 'POST').length, { timeout: 5_000 }).toBe(2);
+    const before = mock.requests.filter((r) => r.method === 'POST');
+    expect(before[0]!.text).toBe(spans[0]);
+
+    mock.delayMs = 0;
+    const target = 5;
+    await command(page, { cmd: 'frame', message: { type: 'seek', index: target, play: true } });
+    await expect.poll(() => before.every((r) => r.aborted === true), { timeout: 5_000 }).toBe(true);
+    await expect.poll(() => mock.requests.filter((r) => r.method === 'POST').length, { timeout: 5_000 }).toBeGreaterThanOrEqual(3);
+    const after = mock.requests.filter((r) => r.method === 'POST').slice(2);
+    // A one-span group at the target, then the rest from there.
+    expect(after[0]!.text).toBe(spans[target]);
+    expect(after.every((r) => !r.text!.includes(spans[0]!))).toBe(true);
+    findings.seekMidGroup = {
+      before: before.map((r) => ({ chars: r.text?.length, aborted: r.aborted === true })),
+      after: after.map((r) => ({ chars: r.text?.length, startsAtTarget: r.text!.startsWith(spans[target]!) })),
+    };
+    if (browserName === 'chromium') {
+      await waitForAttr(page, ATTR.sentence, String(target), 15_000);
+      await page.screenshot(await artifactPath(`${browserName}-elevenlabs-seek.png`));
+    }
   });
 
   it('stops ElevenLabs requests as soon as the settings turn it off', async () => {

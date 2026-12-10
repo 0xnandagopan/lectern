@@ -259,6 +259,28 @@ describe('GroupSpeaker cancel, pause and seek', () => {
     expect(cb.onBoundary).toHaveBeenCalledWith(0, 4);
   });
 
+  it('engine.seek mid-group aborts the in-flight and prefetched requests and plays from the target', async () => {
+    const sentences = ['One two.', 'Three four.', 'Five six.', 'Seven eight.', 'Nine ten.', 'Eleven.'];
+    const { synth, audios, engine, events } = setup(sentences);
+    engine.play();
+    synth.answer(0);
+    await flush();
+    // Sentence 0 plays; the group after it is still loading.
+    audios[0]!.advance(0.1);
+    engine.seek(4);
+    expect(synth.calls[1]!.signal.aborted).toBe(true);
+    expect(audios[0]!.paused).toBe(true);
+    engine.seek(2);
+    // The group requested for the first seek is dropped as well.
+    expect(synth.calls.slice(2, 4).every((c) => c.signal.aborted)).toBe(true);
+    expect(synth.calls.slice(4).map((c) => c.text)).toEqual(['Five six.', 'Seven eight. Nine ten. Eleven.']);
+
+    events.length = 0;
+    synth.answer(4);
+    await flush();
+    expect(progress(events)).toEqual(['s2', 'w2:0+4']);
+  });
+
   it('frees object URLs on dispose', async () => {
     const { synth, speaker, engine, created, revoked } = setup();
     engine.play();
