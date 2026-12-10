@@ -1,3 +1,4 @@
+import { browser } from 'wxt/browser';
 import { E2E_ATTR, E2E_COMMAND_EVENT } from './page-attributes';
 import type { PageSession } from './page-session';
 import { probeSpeech } from './probes';
@@ -16,7 +17,19 @@ export type E2eCommand =
   | { cmd: 'word-highlight'; on: boolean }
   /** Runs what a repeat toolbar click runs: read from the current selection. */
   | { cmd: 'toolbar' }
-  | { cmd: 'content-probe'; name: 'speech' };
+  | { cmd: 'content-probe'; name: 'speech' | 'storage' };
+
+/**
+ * Whether the content script can read `storage.local`, where keys live. It
+ * reports only how many entries it saw, never their values.
+ */
+async function probeStorage(): Promise<{ readable: boolean; entries?: number; error?: string }> {
+  try {
+    return { readable: true, entries: Object.keys(await browser.storage.local.get(null)).length };
+  } catch (error) {
+    return { readable: false, error: String(error) };
+  }
+}
 
 /** The widest line box of each sentence, `[x, y, width, height]`. */
 function rectsOf(session: PageSession): number[][] {
@@ -85,11 +98,13 @@ export function installE2eHooks(doc: Document, session: PageSession, onToolbarCl
       case 'toolbar':
         onToolbarClick();
         break;
-      case 'content-probe':
-        void probeSpeech(doc.defaultView ?? window).then((result) =>
-          root.setAttribute(`${E2E_ATTR.contentProbe}speech`, JSON.stringify(result)),
+      case 'content-probe': {
+        const probe = command.name === 'storage' ? probeStorage() : probeSpeech(doc.defaultView ?? window);
+        void probe.then((result) =>
+          root.setAttribute(`${E2E_ATTR.contentProbe}${command.name}`, JSON.stringify(result)),
         );
         break;
+      }
     }
   });
 }

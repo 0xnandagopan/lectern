@@ -6,6 +6,12 @@ It uses your own API keys for providers such as ElevenLabs, Google Gemini TTS an
 
 **Status:** M0 (spike) in progress. The extension builds for Chrome and Firefox and injects a placeholder content script. It doesn't read anything aloud yet. See [references/roadmap.md](references/roadmap.md).
 
+## Use your ElevenLabs key
+
+Open Lectern's settings: the ⚙ button in the player, or the extension's Options in `chrome://extensions` or `about:addons`. Choose ElevenLabs, paste your API key, press **Check key**, pick a voice and model, then **Save**. The browser asks once for access to `api.elevenlabs.io`. Lectern uses the new settings the next time you press Play.
+
+The key lives only in the extension's `storage.local`. Builds never read `.env` files or environment variables for keys, so putting a key in `.env` does nothing.
+
 ## Develop
 
 You need Node 22.12 or later. Firefox builds target Firefox 140 or later.

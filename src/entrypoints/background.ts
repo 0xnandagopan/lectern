@@ -2,13 +2,22 @@ import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { registerHighlightCssHandler } from '@/shared/highlight/highlight-css';
 import { notifyRunningSession } from '@/shared/player/toolbar-signal';
+import { registerOpenOptionsHandler } from '@/shared/settings/open-options';
+import { watchElevenLabsPermission } from '@/shared/settings/provider-permission';
+import { restrictStorageToExtensionPages } from '@/shared/settings/store';
 
 /** Bundle path of the runtime-registered content script. */
 const CONTENT_SCRIPT_FILE = '/content-scripts/content.js';
 
 export default defineBackground(() => {
+  // API keys live in storage.local. On Chrome this hides it from content
+  // scripts; Firefox has no such switch (see store.ts).
+  void restrictStorageToExtensionPages();
   // The content script asks for the ::highlight() styles once it runs.
   registerHighlightCssHandler();
+  // The player frame's Settings button, where Firefox gives the frame no openOptionsPage.
+  registerOpenOptionsHandler();
+  watchElevenLabsPermission();
 
   // The toolbar click grants activeTab for this tab only, which is what lets
   // executeScript run without host permissions. A tab with a session running

@@ -12,7 +12,7 @@ import {
 export const PLAYER_HOST_TAG = 'lectern-player';
 
 const CONNECT_TIMEOUT_MS = 10_000;
-const FRAME_WIDTH_PX = 320;
+const FRAME_WIDTH_PX = 360;
 const FRAME_HEIGHT_PX = 64;
 
 export interface PlayerFrame {

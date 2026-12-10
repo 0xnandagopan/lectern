@@ -83,10 +83,14 @@ export class SentenceEngine {
     this.#speakCurrent();
   }
 
-  /** Stops speech and keeps the position. Play restarts the sentence. */
+  /**
+   * Stops speech and keeps the position. Play restarts the sentence, or
+   * resumes it mid-sentence when the speaker supports `pause`.
+   */
   pause(): void {
     if (this.#state !== 'playing') return;
-    this.#speaker?.cancel();
+    if (this.#speaker?.pause) this.#speaker.pause();
+    else this.#speaker?.cancel();
     this.#setState('paused');
   }
 
@@ -119,7 +123,7 @@ export class SentenceEngine {
         this.emit({ type: 'ended' });
       },
       onError: (code, message) => this.#fail(code, message),
-    });
+    }, index);
   }
 
   #fail(code: Extract<FrameToPage, { type: 'error' }>['code'], message: string): void {

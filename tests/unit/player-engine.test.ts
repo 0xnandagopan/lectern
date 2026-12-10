@@ -165,6 +165,17 @@ describe('SentenceEngine', () => {
     expect(events[0]).toMatchObject({ type: 'error', code: 'not-loaded' });
   });
 
+  it('pauses through the speaker\'s pause when it has one', () => {
+    const { engine, speaker } = setup();
+    const pause = vi.fn();
+    Object.assign(speaker, { pause });
+    engine.play();
+    engine.pause();
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(speaker.current).not.toBeNull();
+    expect(engine.state).toBe('paused');
+  });
+
   it('errors when nothing is loaded or the driver is missing', () => {
     const events: FrameToPage[] = [];
     const engine = new SentenceEngine((m) => events.push(m), () => null);
@@ -416,6 +427,18 @@ describe('speaker helpers', () => {
     ] as SpeechSynthesisVoice[];
     expect(pickVoice(voices, 'en-US')?.name).toBe('B');
     expect(pickVoice(voices, 'de')).toBeNull();
+  });
+
+  it('uses the preferred voice when it speaks the language', () => {
+    const voices = [
+      { name: 'A', lang: 'en-US', default: true, voiceURI: 'urn:a' },
+      { name: 'B', lang: 'en-GB', default: false, voiceURI: 'urn:b' },
+      { name: 'C', lang: 'de-DE', default: false, voiceURI: 'urn:c' },
+    ] as SpeechSynthesisVoice[];
+    expect(pickVoice(voices, 'en-US', 'urn:b')?.name).toBe('B');
+    expect(pickVoice(voices, 'en-US', 'urn:c')?.name).toBe('A');
+    expect(pickVoice(voices, 'en-US', 'urn:gone')?.name).toBe('A');
+    expect(pickVoice(voices, 'en-US', null)?.name).toBe('A');
   });
 
   it('measures the word at an index without trailing punctuation', () => {

@@ -123,11 +123,13 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s spike probes', (browserN
     findings.q3Fetch = { fromFrame, nodeStatus: fromNode };
     console.info(`[${browserName}] Q3 fetch ${JSON.stringify(findings.q3Fetch)}`);
 
-    // The optional permission is declared but nobody granted it. Firefox gives
-    // extension frames inside web pages a reduced API set without
-    // `permissions`, so the frame can't even ask.
+    // The e2e build grants the ElevenLabs host up front, because a headless
+    // browser can't answer the prompt the options page shows. The M0 run
+    // without the grant got the same answer (spike-findings.md, Q3).
+    // Firefox gives extension frames inside web pages a reduced API set
+    // without `permissions`, so the frame can't even check.
     if (browserName === 'chromium') {
-      expect(fromFrame.hostPermissionGranted).toBe(false);
+      expect(fromFrame.hostPermissionGranted).toBe(true);
     } else {
       expect(fromFrame.hostPermissionGranted).toBe('permissions API unavailable');
       expect(fromFrame.extensionApis).toEqual(expect.arrayContaining(['runtime', 'storage']));

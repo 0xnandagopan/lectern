@@ -49,12 +49,33 @@
       #label strong {
         display: block;
         color: var(--accent);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #provider {
+        font-weight: normal;
+        color: var(--muted);
+      }
+      #provider:not(:empty)::before {
+        content: '· ';
       }
       #status {
+        display: block;
         color: var(--muted);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+      #player[data-alert] #label strong {
+        display: none;
+      }
+      #player[data-alert] #status {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        white-space: normal;
+        color: var(--fg);
       }
       button {
         min-width: 40px;
@@ -70,16 +91,29 @@
         opacity: 0.5;
         cursor: default;
       }
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      #settings {
+        font-size: 18px;
+        line-height: 1;
+      }
+      button[hidden] {
+        display: none;
+      }
     </style>
   </head>
   <body>
     <main id="player" aria-label="Lectern player">
       <div id="label">
-        <strong>Lectern</strong>
+        <strong>Lectern <span id="provider"></span></strong>
         <span id="status" role="status">Connecting…</span>
       </div>
+      <button id="fallback" type="button" title="Read with the browser voice instead" hidden>Browser voice</button>
       <button id="play" type="button" disabled>Play</button>
       <button id="stop" type="button" disabled>Stop</button>
+      <button id="settings" type="button" aria-label="Settings" title="Settings">⚙</button>
     </main>
     <script type="module" src="./main.ts"></script>
   </body>

@@ -1,0 +1,314 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SAMPLE_TEXT, mountOptionsPage, type OptionsDeps } from '@/shared/options/options-page';
+import { createElevenLabsProvider } from '@/shared/providers/elevenlabs/adapter';
+import type { FetchLike } from '@/shared/providers/elevenlabs/api';
+import { DEFAULT_SETTINGS, type Settings } from '@/shared/settings/settings';
+
+const FAKE_KEY = 'sk_test_fake_0123456789';
+const SAVED_KEY = 'sk_test_saved_9876543210';
+// happy-dom gives import.meta.url a non-file scheme, so read from the repo root.
+const read = (file: string) => readFileSync(path.resolve(process.cwd(), file), 'utf8');
+const HTML = read('src/entrypoints/options/index.html');
+const voicesFixture = () => JSON.parse(read('tests/fixtures/elevenlabs/voices-v2.json')).voices;
+const modelsFixture = () => JSON.parse(read('tests/fixtures/elevenlabs/models.json')).models;
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+
+/** ElevenLabs as the fixtures recorded it. `failWith` makes every call fail. */
+function fakeApi(failWith?: () => Response | never) {
+  const keysSeen: string[] = [];
+  const fetch = vi.fn<FetchLike>(async (url, init) => {
+    keysSeen.push(String((init?.headers as Record<string, string>)['xi-api-key']));
+    if (failWith) return failWith();
+    if (url.includes('/v2/voices')) return json({ voices: voicesFixture(), has_more: false, total_count: 21, next_page_token: null });
+    if (url.includes('/v1/models')) return json(modelsFixture());
+    if (url.includes('/stream/with-timestamps')) {
+      return new Response(JSON.stringify({ audio_base64: btoa('mp3'), alignment: null, normalized_alignment: null }));
+    }
+    return json({}, 404);
+  });
+  return { fetch, keysSeen };
+}
+
+interface Fixture {
+  deps: OptionsDeps;
+  stored: { settings: Settings; key: string | null };
+  permission: { granted: boolean; calls: number };
+  audio: { src: string; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn> };
+  speech: { speak: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> };
+  api: ReturnType<typeof fakeApi>;
+}
+
+function makeDeps(options: { settings?: Settings; key?: string | null; granted?: boolean; api?: ReturnType<typeof fakeApi> } = {}): Fixture {
+  const stored = { settings: options.settings ?? DEFAULT_SETTINGS, key: options.key ?? null };
+  const permission = { granted: options.granted ?? true, calls: 0 };
+  const audio = { src: '', play: vi.fn(async () => {}), pause: vi.fn() };
+  const voices = [
+    { name: 'Daniel', lang: 'en-GB', voiceURI: 'urn:daniel', default: false },
+    { name: 'Samantha', lang: 'en-US', voiceURI: 'urn:samantha', default: true },
+  ] as SpeechSynthesisVoice[];
+  const speech = { speak: vi.fn(), cancel: vi.fn(), getVoices: () => voices, addEventListener: vi.fn() };
+  const api = options.api ?? fakeApi();
+  const deps: OptionsDeps = {
+    loadSettings: async () => structuredClone(stored.settings),
+    saveSettings: vi.fn(async (s: Settings) => (stored.settings = structuredClone(s))),
+    getApiKey: async () => stored.key,
+    setApiKey: vi.fn(async (k: string) => void (stored.key = k)),
+    removeApiKey: vi.fn(async () => void (stored.key = null)),
+    requestPermission: () => {
+      permission.calls++;
+      return Promise.resolve(permission.granted);
+    },
+    hasPermission: async () => permission.granted,
+    createProvider: (getApiKey) => createElevenLabsProvider({ getApiKey, fetch: api.fetch }),
+    speech: speech as unknown as SpeechSynthesis,
+    Utterance: class {
+      voice: SpeechSynthesisVoice | null = null;
+      lang = '';
+      constructor(readonly text: string) {}
+      addEventListener() {}
+    } as unknown as typeof SpeechSynthesisUtterance,
+    createAudio: () => audio,
+    createObjectURL: () => 'blob:sample',
+    revokeObjectURL: vi.fn(),
+  };
+  return { deps, stored, permission, audio, speech, api };
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const text = (id: string) => $(id).textContent ?? '';
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function resetMarkup() {
+  document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(HTML)![1]!.replace(/<script[\s\S]*?<\/script>/g, '');
+}
+
+/** Fresh markup each time, so no earlier page's listeners linger. */
+async function mount(fixture: Fixture) {
+  resetMarkup();
+  const page = mountOptionsPage(document, fixture.deps);
+  await page.ready;
+  return page;
+}
+
+function chooseProvider(value: 'webspeech' | 'elevenlabs') {
+  document.querySelector<HTMLInputElement>(`input[name="provider"][value="${value}"]`)!.checked = true;
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('options page: loading', () => {
+  it('shows the saved settings, and never puts the saved key in the page', async () => {
+    const settings: Settings = { ...DEFAULT_SETTINGS, provider: 'elevenlabs', webspeech: { voiceURI: 'urn:daniel' } };
+    const fixture = makeDeps({ settings, key: SAVED_KEY });
+    await mount(fixture);
+
+    expect(document.querySelector<HTMLInputElement>('input[value="elevenlabs"]')!.checked).toBe(true);
+    expect(text('key-state')).toBe('A key is saved in this browser.');
+    expect($<HTMLInputElement>('api-key').value).toBe('');
+    expect(document.documentElement.outerHTML).not.toContain(SAVED_KEY);
+    // The catalog loads with the saved key, voices sorted by name.
+    expect(text('catalog-status')).toBe('21 voices and 9 models available.');
+    expect($<HTMLSelectElement>('voice').value).toBe(DEFAULT_SETTINGS.elevenlabs.voiceId);
+    expect($<HTMLSelectElement>('model').value).toBe('eleven_v4_turbo');
+    expect($<HTMLSelectElement>('model').selectedOptions[0]!.textContent).toMatch(/\(default\)$/);
+    const names = [...$<HTMLSelectElement>('voice').options].map((o) => o.textContent!);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    expect($<HTMLSelectElement>('webspeech-voice').value).toBe('urn:daniel');
+    expect(fixture.api.keysSeen.every((k) => k === SAVED_KEY)).toBe(true);
+  });
+
+  it('makes no ElevenLabs call without a key or without the permission', async () => {
+    const noKey = makeDeps();
+    await mount(noKey);
+    expect(text('key-state')).toBe('No key saved.');
+    expect($<HTMLButtonElement>('remove-key').disabled).toBe(true);
+    expect(noKey.api.fetch).not.toHaveBeenCalled();
+
+    const revoked = makeDeps({ key: SAVED_KEY, granted: false });
+    await mount(revoked);
+    expect(revoked.api.fetch).not.toHaveBeenCalled();
+  });
+
+  it('shows and hides the typed key', async () => {
+    await mount(makeDeps());
+    const input = $<HTMLInputElement>('api-key');
+    const toggle = $<HTMLButtonElement>('toggle-key');
+    expect(input.type).toBe('password');
+    toggle.click();
+    expect([input.type, toggle.textContent, toggle.getAttribute('aria-pressed')]).toEqual(['text', 'Hide', 'true']);
+    toggle.click();
+    expect([input.type, toggle.textContent, toggle.getAttribute('aria-pressed')]).toEqual(['password', 'Show', 'false']);
+  });
+});
+
+describe('options page: Check key', () => {
+  async function check(fixture: Fixture, typed: string) {
+    await mount(fixture);
+    $<HTMLInputElement>('api-key').value = typed;
+    $<HTMLButtonElement>('check-key').click();
+    // The permission request happens inside the click, before any await.
+    const askedInClick = fixture.permission.calls;
+    await settle();
+    await settle();
+    return { askedInClick, status: text('key-status'), tone: $('key-status').dataset.tone };
+  }
+
+  it('says when there is no key or the text cannot be one', async () => {
+    expect((await check(makeDeps(), '')).status).toBe('Paste your ElevenLabs API key first.');
+    expect((await check(makeDeps(), 'not a key')).status).toBe('That does not look like an API key.');
+  });
+
+  it('asks for the host permission in the click and stops when it is refused', async () => {
+    const fixture = makeDeps({ granted: false });
+    const result = await check(fixture, FAKE_KEY);
+    expect(result.askedInClick).toBe(1);
+    expect(result.status).toMatch(/needs your permission to contact api\.elevenlabs\.io/);
+    expect(fixture.api.fetch).not.toHaveBeenCalled();
+  });
+
+  it('confirms a working key and loads the catalog with it', async () => {
+    const fixture = makeDeps();
+    const result = await check(fixture, `  ${FAKE_KEY} `);
+    expect(result).toMatchObject({ askedInClick: 1, status: 'The key works. Save to keep it.', tone: 'ok' });
+    expect(text('catalog-status')).toBe('21 voices and 9 models available.');
+    expect(fixture.api.keysSeen.every((k) => k === FAKE_KEY)).toBe(true);
+  });
+
+  it('tells a rejected key, a restricted key and a network failure apart', async () => {
+    const bad = await check(
+      makeDeps({ api: fakeApi(() => json({ detail: { status: 'invalid_api_key', message: 'Invalid API key' } }, 401)) }),
+      FAKE_KEY,
+    );
+    expect(bad).toMatchObject({ status: 'ElevenLabs does not recognise this key.', tone: 'error' });
+
+    const restricted = await check(
+      makeDeps({ api: fakeApi(() => json({ detail: { status: 'missing_permissions', message: 'no voices_read' } }, 401)) }),
+      FAKE_KEY,
+    );
+    expect(restricted.status).toMatch(/cannot read voices.*Voices \(read\) and Text to Speech/);
+
+    const offline = await check(
+      makeDeps({
+        api: fakeApi(() => {
+          throw new TypeError('Failed to fetch');
+        }),
+      }),
+      FAKE_KEY,
+    );
+    expect(offline.status).toBe('Could not reach ElevenLabs: Failed to fetch');
+  });
+
+  it('never shows the key, even if an error message echoes it', async () => {
+    const echo = makeDeps({ api: fakeApi(() => json({ detail: { status: 'odd', message: `bad key ${FAKE_KEY}` } }, 400)) });
+    const result = await check(echo, FAKE_KEY);
+    expect(result.status).toContain('[redacted]');
+    expect(document.body.textContent).not.toContain(FAKE_KEY);
+  });
+});
+
+describe('options page: Save and Remove', () => {
+  async function save(fixture: Fixture) {
+    $<HTMLFormElement>('settings-form').requestSubmit();
+    const askedInSubmit = fixture.permission.calls;
+    await settle();
+    await settle();
+    return { askedInSubmit, status: text('save-status'), tone: $('save-status').dataset.tone };
+  }
+
+  it('needs a key before it saves ElevenLabs', async () => {
+    const fixture = makeDeps();
+    await mount(fixture);
+    chooseProvider('elevenlabs');
+    expect((await save(fixture)).status).toBe('Add your ElevenLabs API key first, or choose the browser voice.');
+    expect(fixture.deps.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('saves the key apart from the settings, then clears the field', async () => {
+    const fixture = makeDeps();
+    await mount(fixture);
+    chooseProvider('elevenlabs');
+    $<HTMLInputElement>('api-key').value = FAKE_KEY;
+    $<HTMLSelectElement>('webspeech-voice').value = 'urn:samantha';
+
+    const result = await save(fixture);
+
+    expect(result).toMatchObject({ askedInSubmit: 1, tone: 'ok' });
+    expect(result.status).toMatch(/^Saved\./);
+    expect(fixture.deps.setApiKey).toHaveBeenCalledWith(FAKE_KEY);
+    expect(fixture.stored.settings).toEqual({
+      version: 1,
+      provider: 'elevenlabs',
+      elevenlabs: { voiceId: DEFAULT_SETTINGS.elevenlabs.voiceId, modelId: 'eleven_v4_turbo' },
+      webspeech: { voiceURI: 'urn:samantha' },
+    });
+    expect(JSON.stringify(fixture.stored.settings)).not.toContain(FAKE_KEY);
+    expect($<HTMLInputElement>('api-key').value).toBe('');
+    expect(text('key-state')).toBe('A key is saved in this browser.');
+  });
+
+  it('saves nothing when the permission is refused', async () => {
+    const fixture = makeDeps({ granted: false });
+    await mount(fixture);
+    chooseProvider('elevenlabs');
+    $<HTMLInputElement>('api-key').value = FAKE_KEY;
+    expect((await save(fixture)).status).toMatch(/Settings were not saved\.$/);
+    expect(fixture.deps.setApiKey).not.toHaveBeenCalled();
+    expect(fixture.deps.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('saves the browser voice without asking for the permission', async () => {
+    const fixture = makeDeps({ settings: { ...DEFAULT_SETTINGS, provider: 'elevenlabs' }, key: SAVED_KEY });
+    await mount(fixture);
+    chooseProvider('webspeech');
+    const result = await save(fixture);
+    expect(result.askedInSubmit).toBe(0);
+    expect(fixture.stored.settings.provider).toBe('webspeech');
+  });
+
+  it('removes the saved key', async () => {
+    const fixture = makeDeps({ settings: { ...DEFAULT_SETTINGS, provider: 'elevenlabs' }, key: SAVED_KEY });
+    await mount(fixture);
+    $<HTMLButtonElement>('remove-key').click();
+    await settle();
+    expect(fixture.stored.key).toBeNull();
+    expect(text('key-state')).toBe('No key saved.');
+    expect(text('key-status')).toBe('Key removed. Lectern uses the browser voice until you add a key.');
+  });
+});
+
+describe('options page: Test voice', () => {
+  it('plays a short ElevenLabs sample with the chosen voice and model', async () => {
+    const fixture = makeDeps({ key: SAVED_KEY });
+    await mount(fixture);
+    $<HTMLSelectElement>('model').value = 'eleven_flash_v2_5';
+    $<HTMLButtonElement>('test-elevenlabs').click();
+    await settle();
+    await settle();
+    await settle();
+
+    const [url, init] = fixture.api.fetch.mock.calls.at(-1)!;
+    expect(url).toContain(`/v1/text-to-speech/${DEFAULT_SETTINGS.elevenlabs.voiceId}/stream/with-timestamps`);
+    expect(JSON.parse(init!.body as string)).toEqual({ text: SAMPLE_TEXT, model_id: 'eleven_flash_v2_5' });
+    expect(SAMPLE_TEXT.length).toBeLessThan(100);
+    expect(fixture.audio.src).toBe('blob:sample');
+    expect(fixture.audio.play).toHaveBeenCalled();
+    expect(text('catalog-status')).toBe('Playing the sample.');
+  });
+
+  it('speaks a sample with the chosen browser voice', async () => {
+    const fixture = makeDeps();
+    await mount(fixture);
+    const options = [...$<HTMLSelectElement>('webspeech-voice').options].map((o) => o.value);
+    expect(options).toEqual(['', 'urn:daniel', 'urn:samantha']);
+    $<HTMLSelectElement>('webspeech-voice').value = 'urn:daniel';
+    $<HTMLButtonElement>('test-webspeech').click();
+    const utterance = fixture.speech.speak.mock.calls[0]![0] as { text: string; voice: SpeechSynthesisVoice };
+    expect(utterance.text).toBe(SAMPLE_TEXT);
+    expect(utterance.voice.name).toBe('Daniel');
+  });
+});
