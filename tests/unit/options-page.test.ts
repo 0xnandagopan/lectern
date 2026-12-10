@@ -300,6 +300,43 @@ describe('options page: Test voice', () => {
     expect(text('catalog-status')).toBe('Playing the sample.');
   });
 
+  it('cancels the first ElevenLabs sample when Test is clicked again before it arrives', async () => {
+    const fixture = makeDeps({ key: SAVED_KEY });
+    const created: Array<Fixture['audio']> = [];
+    fixture.deps.createAudio = () => {
+      const audio = { src: '', play: vi.fn(async () => {}), pause: vi.fn() };
+      created.push(audio);
+      return audio;
+    };
+    await mount(fixture);
+    $<HTMLButtonElement>('test-elevenlabs').click();
+    $<HTMLButtonElement>('test-elevenlabs').click();
+    for (let i = 0; i < 6; i++) await settle();
+
+    const signals = fixture.api.fetch.mock.calls
+      .filter(([url]) => url.includes('/stream/with-timestamps'))
+      .map(([, init]) => init!.signal!);
+    expect(signals).toHaveLength(2);
+    expect(signals[0]!.aborted).toBe(true);
+    expect(created).toHaveLength(1);
+    expect(text('catalog-status')).toBe('Playing the sample.');
+
+    // The browser-voice test stops the ElevenLabs sample.
+    $<HTMLButtonElement>('test-webspeech').click();
+    expect(created[0]!.pause).toHaveBeenCalled();
+  });
+
+  it('keeps "Default for the page language" when the browser voice list updates', async () => {
+    const fixture = makeDeps({ settings: { ...DEFAULT_SETTINGS, webspeech: { voiceURI: 'urn:daniel' } } });
+    await mount(fixture);
+    expect($<HTMLSelectElement>('webspeech-voice').value).toBe('urn:daniel');
+    $<HTMLSelectElement>('webspeech-voice').value = '';
+    const onVoicesChanged = (fixture.speech as unknown as { addEventListener: ReturnType<typeof vi.fn> })
+      .addEventListener.mock.calls.find(([type]) => type === 'voiceschanged')![1] as () => void;
+    onVoicesChanged();
+    expect($<HTMLSelectElement>('webspeech-voice').value).toBe('');
+  });
+
   it('speaks a sample with the chosen browser voice', async () => {
     const fixture = makeDeps();
     await mount(fixture);

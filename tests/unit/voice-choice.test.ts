@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SentenceEngine } from '@/shared/player/engine';
 import type { FrameToPage } from '@/shared/player/protocol';
 import type { SentenceSpeaker, SpeakCallbacks } from '@/shared/player/speakers';
-import { NO_KEY_NOTICE, SwitchableSpeaker, chooseVoice, voiceLabel } from '@/shared/player/voice-choice';
+import { NO_KEY_NOTICE, SwitchableSpeaker, UNTRUSTED_NOTICE, chooseVoice, voiceLabel } from '@/shared/player/voice-choice';
 import { DEFAULT_SETTINGS, type Settings } from '@/shared/settings/settings';
 
 const ELEVENLABS: Settings = {
@@ -17,6 +17,8 @@ describe('chooseVoice', () => {
     expect(chooseVoice(ELEVENLABS, true)).toEqual({ kind: 'elevenlabs', voiceId: 'voice1', modelId: 'eleven_flash_v2_5' });
     expect(chooseVoice(ELEVENLABS, false)).toEqual({ kind: 'webspeech', voiceURI: 'urn:voice:b', notice: NO_KEY_NOTICE });
     expect(chooseVoice({ ...ELEVENLABS, provider: 'webspeech' }, true)).toEqual({ kind: 'webspeech', voiceURI: 'urn:voice:b' });
+    // A player that Lectern's content script did not open never uses the key.
+    expect(chooseVoice(ELEVENLABS, true, false)).toEqual({ kind: 'webspeech', voiceURI: 'urn:voice:b', notice: UNTRUSTED_NOTICE });
   });
 
   it('labels the choice for the player', () => {

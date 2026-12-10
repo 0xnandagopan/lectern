@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { registerHighlightCssHandler } from '@/shared/highlight/highlight-css';
+import { registerFrameTrustHandler } from '@/shared/player/frame-trust';
 import { notifyRunningSession } from '@/shared/player/toolbar-signal';
 import { registerOpenOptionsHandler } from '@/shared/settings/open-options';
 import { watchElevenLabsPermission } from '@/shared/settings/provider-permission';
@@ -17,6 +18,8 @@ export default defineBackground(() => {
   registerHighlightCssHandler();
   // The player frame's Settings button, where Firefox gives the frame no openOptionsPage.
   registerOpenOptionsHandler();
+  // Only frames the content script created may use the saved key.
+  registerFrameTrustHandler();
   watchElevenLabsPermission();
 
   // The toolbar click grants activeTab for this tab only, which is what lets

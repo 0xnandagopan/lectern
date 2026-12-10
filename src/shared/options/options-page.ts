@@ -154,13 +154,18 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
     }
   };
 
+  let webspeechFilled = false;
   const fillWebSpeechVoices = () => {
     const voices = deps.speech?.getVoices() ?? [];
     const items = [
       { value: '', label: 'Default for the page language' },
       ...voices.map((v) => ({ value: v.voiceURI, label: `${v.name} (${v.lang})` })),
     ];
-    setOptions(webspeechVoice, items, webspeechVoice.value || saved?.webspeech.voiceURI || '');
+    // The saved voice only on the first fill. Later fills (voiceschanged)
+    // keep what the user picked, including the empty "Default" choice.
+    const selected = webspeechFilled ? webspeechVoice.value : (saved?.webspeech.voiceURI ?? '');
+    setOptions(webspeechVoice, items, selected);
+    webspeechFilled = true;
     if (!deps.speech) say(webspeechStatus, 'This browser has no built-in speech.', 'error');
     else if (voices.length === 0) say(webspeechStatus, 'No browser voices found yet.');
     else say(webspeechStatus, `${voices.length} browser voices available.`);
@@ -222,7 +227,12 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
 
   refresh.addEventListener('click', withElevenLabs(catalogStatus, () => loadCatalog(true).then(() => {})));
 
+  /** The ElevenLabs sample request in flight, so a second click or the other Test button can cancel it. */
+  let sampleRequest: AbortController | null = null;
   const stopSample = () => {
+    sampleRequest?.abort();
+    sampleRequest = null;
+    deps.speech?.cancel();
     if (!sample) return;
     sample.audio.pause();
     deps.revokeObjectURL(sample.url);
@@ -233,6 +243,8 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
     'click',
     withElevenLabs(catalogStatus, async () => {
       stopSample();
+      const request = new AbortController();
+      sampleRequest = request;
       say(catalogStatus, 'Making a short sample…');
       try {
         const result = await provider.synthesize({
@@ -240,12 +252,15 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
           voiceId: voiceSelect.value,
           modelId: modelSelect.value,
           style: {},
-          signal: new AbortController().signal,
+          signal: request.signal,
         });
         const blob =
           result.audio instanceof Blob
             ? result.audio
             : new Blob([await new Response(result.audio).arrayBuffer()], { type: result.mimeType });
+        // A newer Test click or the browser-voice test took over.
+        if (request.signal.aborted) return;
+        sampleRequest = null;
         const audio = deps.createAudio();
         const url = deps.createObjectURL(blob);
         sample = { audio, url };
@@ -253,6 +268,7 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
         await audio.play();
         say(catalogStatus, 'Playing the sample.', 'ok');
       } catch (error) {
+        if (request.signal.aborted) return;
         const failure = classifyProviderError(error);
         say(catalogStatus, failure?.message ?? `The sample could not play: ${String(error)}`, 'error');
       }
@@ -264,7 +280,7 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
       say(webspeechStatus, 'This browser has no built-in speech.', 'error');
       return;
     }
-    deps.speech.cancel();
+    stopSample();
     const utterance = new deps.Utterance(SAMPLE_TEXT);
     const voice = deps.speech.getVoices().find((v) => v.voiceURI === webspeechVoice.value);
     if (voice) {

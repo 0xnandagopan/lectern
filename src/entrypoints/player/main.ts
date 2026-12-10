@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { SentenceEngine, type LoadOptions } from '@/shared/player/engine';
 import { acceptConnection } from '@/shared/player/frame-client';
+import { verifyFrame } from '@/shared/player/frame-trust';
 import { GroupSpeaker, providerSynthesizer } from '@/shared/player/group-speaker';
 import { idbRead, idbWrite, probeAudio, probeFetch, probeSpeech } from '@/shared/player/probes';
 import {
@@ -11,9 +12,10 @@ import {
   type PlayerState,
   type ProbeName,
 } from '@/shared/player/protocol';
+import { PieceSpeaker, splitSentences } from '@/shared/player/sentence-pieces';
 import { TimerSpeaker, WebSpeechSpeaker, type SentenceSpeaker, type SpeakerErrorCode } from '@/shared/player/speakers';
 import { MAX_GROUP_CHARS } from '@/shared/player/synthesis-groups';
-import { SwitchableSpeaker, chooseVoice, voiceLabel, type VoiceChoice } from '@/shared/player/voice-choice';
+import { NO_KEY_NOTICE, SwitchableSpeaker, chooseVoice, voiceLabel, type VoiceChoice } from '@/shared/player/voice-choice';
 import { createExtensionElevenLabsProvider } from '@/shared/providers/elevenlabs/extension-provider';
 import { openOptions } from '@/shared/settings/open-options';
 import { DEFAULT_SETTINGS, redactSecret, type Settings } from '@/shared/settings/settings';
@@ -53,9 +55,17 @@ async function refreshSettings(): Promise<void> {
 const settingsReady = refreshSettings().catch((error: unknown) => {
   console.warn('Lectern: could not read settings, using defaults', error);
 });
+/** Set once connected: reacts to settings saved while reading. */
+let onSettingsChanged: (() => void) | null = null;
 watchSettings(() => {
   settingsChanged = true;
+  onSettingsChanged?.();
 });
+
+// Read before acceptConnection drops it from the URL.
+const frameNonce = location.hash.slice(1);
+/** True once the background confirms Lectern's content script created this frame. */
+let trustedFrame = false;
 
 const elevenLabs = createExtensionElevenLabsProvider(async () => (lastKey = await getApiKey('elevenlabs')));
 
@@ -84,19 +94,22 @@ function innerSpeaker(options: LoadOptions): { speaker: SentenceSpeaker | null; 
   }
   const choice: VoiceChoice = useBrowserVoice
     ? { kind: 'webspeech', voiceURI: settings.webspeech.voiceURI }
-    : chooseVoice(settings, hasKey);
+    : chooseVoice(settings, hasKey, trustedFrame);
   if (choice.kind === 'elevenlabs') {
-    const speaker = new GroupSpeaker({
-      sentences: options.sentences,
+    const maxChars = Math.min(MAX_GROUP_CHARS, elevenLabs.capabilities.maxCharsPerRequest);
+    // A sentence longer than one request is read in pieces.
+    const pieces = splitSentences(options.sentences, maxChars);
+    const groups = new GroupSpeaker({
+      sentences: pieces.map((piece) => piece.text),
       synthesize: providerSynthesizer(elevenLabs, choice),
       createAudio: () => {
         const audio = new Audio();
         audio.preservesPitch = true;
         return audio;
       },
-      maxChars: Math.min(MAX_GROUP_CHARS, elevenLabs.capabilities.maxCharsPerRequest),
+      maxChars,
     });
-    return { speaker, choice };
+    return { speaker: new PieceSpeaker(pieces, groups), choice };
   }
   if (!('speechSynthesis' in window)) return { speaker: null, choice };
   return {
@@ -111,7 +124,7 @@ function innerSpeaker(options: LoadOptions): { speaker: SentenceSpeaker | null; 
 /** Shows which voice reads, and why when it isn't the one the settings ask for. */
 function showChoice(choice: VoiceChoice | null): string | null {
   const notice = choice?.kind === 'webspeech' ? (choice.notice ?? null) : null;
-  providerLabel.textContent = choice ? `${voiceLabel(choice)}${notice ? ' (no key)' : ''}` : '';
+  providerLabel.textContent = choice ? `${voiceLabel(choice)}${notice === NO_KEY_NOTICE ? ' (no key)' : ''}` : '';
   providerLabel.title = notice ?? '';
   providerLabel.dataset.provider = choice?.kind ?? 'timer';
   return notice;
@@ -159,6 +172,9 @@ async function runProbe(name: ProbeName, arg: string | undefined): Promise<unkno
 
 acceptConnection(window, (port) => {
   const send = (message: FrameToPage) => port.postMessage(message);
+  const trustReady = verifyFrame(frameNonce).then((ok) => {
+    trustedFrame = ok;
+  });
   let speaker: SwitchableSpeaker | null = null;
   let lastLoad: LoadOptions | null = null;
   let notice: string | null = null;
@@ -212,7 +228,7 @@ acceptConnection(window, (port) => {
 
   /** Settings saved since the last load, play or seek apply from here. */
   const applySettingsChanges = async () => {
-    await settingsReady;
+    await Promise.all([settingsReady, trustReady]);
     if (!settingsChanged) return;
     await refreshSettings();
     // New settings replace a fallback the user picked after an error.
@@ -233,7 +249,7 @@ acceptConnection(window, (port) => {
   const handle = async (message: PageToFrame) => {
     switch (message.type) {
       case 'load':
-        await settingsReady;
+        await Promise.all([settingsReady, trustReady]);
         if (settingsChanged) await refreshSettings();
         engine.load(message);
         playButton.disabled = stopButton.disabled = !engine.loaded;
@@ -281,6 +297,22 @@ acceptConnection(window, (port) => {
     const message = parsePageToFrame(event.data);
     if (message) enqueue(() => handle(message));
   };
+
+  // Turning ElevenLabs off (or removing the key or its permission) stops
+  // requests at once. Other changes wait for the next Play.
+  onSettingsChanged = () =>
+    enqueue(async () => {
+      if (providerLabel.dataset.provider !== 'elevenlabs') return;
+      await refreshSettings();
+      if (chooseVoice(settings, hasKey, trustedFrame).kind === 'elevenlabs') {
+        settingsChanged = true;
+        return;
+      }
+      const wasPlaying = engine.state === 'playing';
+      if (wasPlaying) engine.pause();
+      rebuildSpeaker();
+      if (wasPlaying) showAlert('ElevenLabs is off now. Press Play to go on with the browser voice.');
+    });
 
   playButton.addEventListener('click', () => enqueue(toggle));
   stopButton.addEventListener('click', () => engine.stop());

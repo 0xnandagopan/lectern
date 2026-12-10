@@ -229,6 +229,71 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s settings and providers',
     expect(mock.requests.length).toBe(calls);
   });
 
+  it('stops ElevenLabs requests as soon as the settings turn it off', async () => {
+    const page = await pageWithStorage({ settings: ELEVENLABS_SETTINGS, apiKeys: { elevenlabs: FAKE_KEY } });
+    await pressPlay(page);
+    await page.waitForSelector(`html[${ATTR.sentence}="0"], html[${ATTR.error}]`, 15_000);
+    expect(mock.requests.some((r) => r.method === 'POST')).toBe(true);
+
+    // What the background writes when the user removes the host permission.
+    await storageSet(page, {
+      [E2E_ELEVENLABS_BASE_KEY]: mock.origin,
+      settings: { ...ELEVENLABS_SETTINGS, provider: 'webspeech' },
+      apiKeys: { elevenlabs: FAKE_KEY },
+    });
+    await expect.poll(async () => (await provider(page)).provider, { timeout: 5_000 }).toBe('webspeech');
+    const calls = mock.requests.length;
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(mock.requests.length).toBe(calls);
+    if (browserName === 'chromium') {
+      expect(await attr(page, ATTR.state)).toBe('paused');
+      expect((await provider(page)).status).toBe('ElevenLabs is off now. Press Play to go on with the browser voice.');
+    }
+  });
+
+  it('never uses the key in a player frame that the page made itself', async () => {
+    const page = await pageWithStorage({ settings: ELEVENLABS_SETTINGS, apiKeys: { elevenlabs: FAKE_KEY } });
+    const playerUrl = await page.evaluateInFrame(PLAYER, () => location.href.split('#')[0]!, '');
+    // A page script loads its own player.html, connects and sends load and play.
+    const outcome = JSON.parse(
+      await page.evaluate(async (arg) => {
+        const { url, nonce } = JSON.parse(arg) as { url: string; nonce: string };
+        const origin = new URL(url).origin;
+        const events: unknown[] = [];
+        const iframe = document.createElement('iframe');
+        iframe.allow = 'autoplay';
+        const connected = await new Promise<boolean>((resolve) => {
+          const channel = new MessageChannel();
+          channel.port1.onmessage = (event) => {
+            events.push(event.data);
+            if ((event.data as { type?: string }).type === 'ready') resolve(true);
+          };
+          window.addEventListener('message', (event) => {
+            if (event.origin !== origin || event.source !== iframe.contentWindow) return;
+            iframe.contentWindow!.postMessage({ type: 'lectern:connect', protocol: 1, nonce }, origin, [channel.port2]);
+          });
+          setTimeout(() => resolve(false), 8_000);
+          iframe.src = `${url}#${nonce}`;
+          document.body.append(iframe);
+          (window as unknown as { roguePort: MessagePort }).roguePort = channel.port1;
+        });
+        if (connected) {
+          const port = (window as unknown as { roguePort: MessagePort }).roguePort;
+          port.postMessage({ type: 'load', sentences: ['Spend the credits.', 'And more.'], lang: 'en', driver: 'webspeech' });
+          port.postMessage({ type: 'play' });
+          await new Promise((resolve) => setTimeout(resolve, 3_000));
+        }
+        return JSON.stringify({ connected, events });
+      }, JSON.stringify({ url: playerUrl, nonce: 'ab'.repeat(16) })),
+    ) as { connected: boolean; events: Array<{ type: string }> };
+    findings.rogueFrame = { connected: outcome.connected, events: outcome.events.map((e) => e.type) };
+
+    // Firefox lets the page load and connect it; Chrome may refuse the load.
+    if (browserName === 'firefox') expect(outcome.connected).toBe(true);
+    if (outcome.connected) expect(outcome.events.some((e) => e.type === 'state')).toBe(true);
+    expect(mock.requests.filter((r) => r.method === 'POST')).toEqual([]);
+  });
+
   it('opens the options page from the player Settings button', async () => {
     const page = await connectedPage();
     await clickInFrame(page, 'settings');

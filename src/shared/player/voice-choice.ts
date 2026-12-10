@@ -11,11 +11,17 @@ export type VoiceChoice =
   | { kind: 'webspeech'; voiceURI: string | null; notice?: string };
 
 export const NO_KEY_NOTICE = 'No ElevenLabs key saved. Using the browser voice.';
+export const UNTRUSTED_NOTICE = 'Lectern did not open this player, so it uses the browser voice.';
 
-/** ElevenLabs when the settings pick it and a key is saved, else the browser voice. */
-export function chooseVoice(settings: Settings, hasElevenLabsKey: boolean): VoiceChoice {
+/**
+ * ElevenLabs when the settings pick it and a key is saved, else the browser
+ * voice. `trustedFrame` is false for a player that Lectern's content script
+ * did not create (frame-trust.ts), which must not spend the user's key.
+ */
+export function chooseVoice(settings: Settings, hasElevenLabsKey: boolean, trustedFrame = true): VoiceChoice {
   const webspeech = { kind: 'webspeech' as const, voiceURI: settings.webspeech.voiceURI };
   if (settings.provider !== 'elevenlabs') return webspeech;
+  if (!trustedFrame) return { ...webspeech, notice: UNTRUSTED_NOTICE };
   if (!hasElevenLabsKey) return { ...webspeech, notice: NO_KEY_NOTICE };
   return { kind: 'elevenlabs', voiceId: settings.elevenlabs.voiceId, modelId: settings.elevenlabs.modelId };
 }

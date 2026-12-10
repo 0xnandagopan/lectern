@@ -29,10 +29,15 @@ export interface SentenceGroup {
   offsets: number[];
 }
 
-/** Sentences that end like this are joined with a space; others (headings) with a newline. */
+/**
+ * Sentences that end like this are joined with a space; others (headings)
+ * with a newline. Text that already ends in a space (a piece of a long
+ * sentence, see sentence-pieces.ts) needs no separator.
+ */
 const TERMINAL = /[.!?…:;]["'”’)\]]*$/u;
 
 function separatorAfter(sentence: string): string {
+  if (/\s$/u.test(sentence)) return '';
   return TERMINAL.test(sentence.trimEnd()) ? ' ' : '\n';
 }
 
