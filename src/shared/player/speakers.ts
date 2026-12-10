@@ -49,10 +49,12 @@ export class WebSpeechSpeaker implements SentenceSpeaker {
   // which drops its events.
   #current: SpeechSynthesisUtterance | null = null;
   #startTimer: Timer | undefined;
-  // Picked once per speaker, so the voice doesn't change mid-article.
-  // `undefined` means not picked yet; `null` means the engine's default.
-  #voice: SpeechSynthesisVoice | null | undefined;
-  #voicesLoaded: Promise<void> | undefined;
+  // Once a matching voice is found, it stays for the session, so the voice
+  // doesn't change mid-article. Until then each sentence looks again.
+  #voice: SpeechSynthesisVoice | undefined;
+  // Only the first sentence waits for voices; later ones check without waiting.
+  #voiceWait: Promise<void> | undefined;
+  #voiceWaitDone = false;
 
   constructor(
     private readonly synth: SpeechSynthesis,
@@ -63,14 +65,16 @@ export class WebSpeechSpeaker implements SentenceSpeaker {
   speak(text: string, cb: SpeakCallbacks): void {
     this.cancel();
     const token = ++this.#token;
-    if (this.#voice === undefined && this.synth.getVoices().length === 0) {
+    if (!this.#voice && !this.#voiceWaitDone && this.synth.getVoices().length === 0) {
       // Firefox fills the voice list after the first getVoices() call.
       // Speaking now would use the engine's default voice, often eSpeak on Linux.
-      this.#voicesLoaded ??= waitForVoices(
+      this.#voiceWait ??= waitForVoices(
         this.synth,
         this.options.voiceWaitMs ?? DEFAULT_VOICE_WAIT_MS,
-      );
-      void this.#voicesLoaded.then(() => {
+      ).then(() => {
+        this.#voiceWaitDone = true;
+      });
+      void this.#voiceWait.then(() => {
         if (token === this.#token) this.#utter(text, cb, token);
       });
       return;
@@ -83,9 +87,7 @@ export class WebSpeechSpeaker implements SentenceSpeaker {
     const utterance = new this.Utterance(text);
     utterance.lang = this.options.lang;
     utterance.rate = this.options.rate ?? 1;
-    if (this.#voice === undefined) {
-      this.#voice = pickVoice(this.synth.getVoices(), this.options.lang);
-    }
+    this.#voice ??= pickVoice(this.synth.getVoices(), this.options.lang) ?? undefined;
     if (this.#voice) utterance.voice = this.#voice;
 
     let started = false;

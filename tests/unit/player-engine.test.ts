@@ -315,6 +315,31 @@ describe('WebSpeechSpeaker', () => {
     expect(speech.spoken).toHaveLength(2);
   });
 
+  it('picks up voices that arrive after the wait, without waiting again', async () => {
+    const speech = fakeSpeech();
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, {
+      lang: 'en',
+      voiceWaitMs: 1500,
+    });
+    const { cb } = recorder();
+    speaker.speak('One.', cb);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(speech.spoken[0]!.voice).toBeNull();
+
+    speech.loadVoices([
+      { name: 'Fr', lang: 'fr-FR', default: true },
+      { name: 'En', lang: 'en-GB', default: false },
+    ]);
+    speaker.speak('Two.', cb);
+    expect(speech.spoken).toHaveLength(2);
+    expect(speech.spoken[1]!.voice?.name).toBe('En');
+
+    // Once a matching voice is picked, it stays for the session.
+    speech.loadVoices([{ name: 'Other', lang: 'en-US', default: true }]);
+    speaker.speak('Three.', cb);
+    expect(speech.spoken[2]!.voice?.name).toBe('En');
+  });
+
   it('drops a sentence cancelled while it waits for voices', async () => {
     const speech = fakeSpeech();
     const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en' });
