@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildReadingModel, type ReadingOptions } from '@/shared/text';
+import { isBlockDisplay } from '@/shared/text/rules';
 import { loadBody, squash } from './helpers';
 
 /** Rule tests read the body directly: Readability needs a full article. */
@@ -246,5 +247,57 @@ describe('what gets read', () => {
 
     expect(textMap.text).toBe('Read me.');
     expect(textMap.skipped.map((s) => s.reason)).toEqual(['hidden']);
+  });
+});
+
+// Issue #6: block boundaries come from computed `display`, not only the tag.
+describe('elements made block-level by CSS', () => {
+  it('classifies computed display values', () => {
+    for (const value of ['block', 'flex', 'grid', 'list-item', 'table', 'table-cell', 'flow-root', 'block flow', '-webkit-box']) {
+      expect(isBlockDisplay(value), value).toBe(true);
+    }
+    for (const value of ['inline', 'inline-block', 'inline-flex', 'inline flow-root', '-webkit-inline-box', 'contents', 'none', 'ruby', 'ruby-text', '', undefined]) {
+      expect(isBlockDisplay(value), String(value)).toBe(false);
+    }
+  });
+
+  it('separates spans that CSS turns into blocks', () => {
+    loadBody(
+      '<article><h1>T</h1><div><span style="display:block">One</span><span style="display:block">Two</span></div></article>',
+    );
+    const { textMap, words } = buildReadingModel(document, { useReadability: false });
+
+    expect(textMap.text).toBe('T\n\nOne\n\nTwo');
+    expect(words.map((w) => w.text)).toEqual(['T', 'One', 'Two']);
+  });
+
+  it('reads display values from stylesheets, including flex, grid, list-item and table parts', () => {
+    const { textMap } = read(
+      '<style>.b { display: block } .f { display: flex } .g { display: grid } ' +
+        '.li { display: list-item } .tc { display: table-cell } .fr { display: flow-root }</style>' +
+        '<div><span class="b">A</span><span class="f">B</span><a class="g" href="#">C</a>' +
+        '<span class="li">D</span><span class="tc">E</span><span class="fr">F</span></div>',
+    );
+
+    expect(textMap.text).toBe('A\n\nB\n\nC\n\nD\n\nE\n\nF');
+  });
+
+  it('keeps inline-level display values in the sentence', () => {
+    const { textMap, sentences } = read(
+      '<p>One <span style="display:inline-block">two</span> <b style="display:inline-flex">three</b> ' +
+        '<span style="display:contents">four</span>.</p>',
+    );
+
+    expect(textMap.text).toBe('One two three four.');
+    expect(sentences).toHaveLength(1);
+  });
+
+  it('starts a new block after a CSS block inside a paragraph, with exact ranges', () => {
+    const { textMap } = read('<p>Before <span style="display:block">middle</span> after.</p>');
+
+    expect(textMap.blocks.map((b) => textMap.text.slice(b.start, b.end))).toEqual(['Before', 'middle', 'after.']);
+    for (const block of textMap.blocks) {
+      expect(textMap.rangeFor(block.start, block.end).toString()).toBe(textMap.text.slice(block.start, block.end));
+    }
   });
 });

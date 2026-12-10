@@ -171,7 +171,7 @@ export function buildTextMap(
   };
 
   const blockOf = (parent: Element): Element | null => {
-    if (!blockCache.has(parent)) blockCache.set(parent, blockElementOf(parent));
+    if (!blockCache.has(parent)) blockCache.set(parent, blockElementOf(parent, ctx.view));
     return blockCache.get(parent)!;
   };
 
@@ -209,7 +209,7 @@ export function buildTextMap(
    * it: in `<div>Before<pre>code</pre>After</div>` the two words must not join.
    */
   const leaveOut = (el: Element) => {
-    if (isBlockElement(el)) closeBlock();
+    if (isBlockElement(el, ctx.view)) closeBlock();
   };
 
   /**
@@ -252,7 +252,7 @@ export function buildTextMap(
       visit(el, childVisible);
       // The end of a block-level element ends its block, even when the text
       // after it belongs to the same parent block.
-      if (isBlockElement(el)) closeBlock();
+      if (isBlockElement(el, ctx.view)) closeBlock();
     }
   };
 
