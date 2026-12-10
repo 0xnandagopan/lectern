@@ -30,9 +30,12 @@ export interface WebSpeechOptions {
   rate?: number;
   /** No `start` within this time counts as a failure (no voices, no engine). */
   startTimeoutMs?: number;
+  /** How long the first sentence waits for an empty voice list to fill. */
+  voiceWaitMs?: number;
 }
 
 const DEFAULT_START_TIMEOUT_MS = 5_000;
+const DEFAULT_VOICE_WAIT_MS = 1_500;
 const IGNORED_SPEECH_ERRORS = new Set(['interrupted', 'canceled']);
 
 /**
@@ -46,6 +49,12 @@ export class WebSpeechSpeaker implements SentenceSpeaker {
   // which drops its events.
   #current: SpeechSynthesisUtterance | null = null;
   #startTimer: Timer | undefined;
+  // Once a matching voice is found, it stays for the session, so the voice
+  // doesn't change mid-article. Until then each sentence looks again.
+  #voice: SpeechSynthesisVoice | undefined;
+  // Only the first sentence waits for voices; later ones check without waiting.
+  #voiceWait: Promise<void> | undefined;
+  #voiceWaitDone = false;
 
   constructor(
     private readonly synth: SpeechSynthesis,
@@ -56,12 +65,30 @@ export class WebSpeechSpeaker implements SentenceSpeaker {
   speak(text: string, cb: SpeakCallbacks): void {
     this.cancel();
     const token = ++this.#token;
+    if (!this.#voice && !this.#voiceWaitDone && this.synth.getVoices().length === 0) {
+      // Firefox fills the voice list after the first getVoices() call.
+      // Speaking now would use the engine's default voice, often eSpeak on Linux.
+      this.#voiceWait ??= waitForVoices(
+        this.synth,
+        this.options.voiceWaitMs ?? DEFAULT_VOICE_WAIT_MS,
+      ).then(() => {
+        this.#voiceWaitDone = true;
+      });
+      void this.#voiceWait.then(() => {
+        if (token === this.#token) this.#utter(text, cb, token);
+      });
+      return;
+    }
+    this.#utter(text, cb, token);
+  }
+
+  #utter(text: string, cb: SpeakCallbacks, token: number): void {
     const live = () => token === this.#token;
     const utterance = new this.Utterance(text);
     utterance.lang = this.options.lang;
     utterance.rate = this.options.rate ?? 1;
-    const voice = pickVoice(this.synth.getVoices(), this.options.lang);
-    if (voice) utterance.voice = voice;
+    this.#voice ??= pickVoice(this.synth.getVoices(), this.options.lang) ?? undefined;
+    if (this.#voice) utterance.voice = this.#voice;
 
     let started = false;
     const start = () => {
@@ -110,6 +137,22 @@ export class WebSpeechSpeaker implements SentenceSpeaker {
       this.synth.cancel();
     }
   }
+}
+
+/** Resolves when the voice list is non-empty, or after `timeoutMs`. */
+function waitForVoices(synth: SpeechSynthesis, timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      synth.removeEventListener('voiceschanged', onChange);
+      resolve();
+    };
+    const onChange = () => {
+      if (synth.getVoices().length > 0) done();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    synth.addEventListener('voiceschanged', onChange);
+  });
 }
 
 /** The default voice when it matches the language, else the first match. */

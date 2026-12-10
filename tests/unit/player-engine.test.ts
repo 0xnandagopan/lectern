@@ -153,7 +153,8 @@ describe('TimerSpeaker', () => {
 });
 
 /** Minimal speechSynthesis with utterances the test fires events on. */
-function fakeSpeech(voices: Partial<SpeechSynthesisVoice>[] = []) {
+function fakeSpeech(initialVoices: Partial<SpeechSynthesisVoice>[] = []) {
+  let voices = initialVoices;
   class Utterance extends EventTarget {
     lang = '';
     rate = 1;
@@ -163,18 +164,24 @@ function fakeSpeech(voices: Partial<SpeechSynthesisVoice>[] = []) {
     }
   }
   const spoken: Utterance[] = [];
-  const synth = {
+  const synth = Object.assign(new EventTarget(), {
     getVoices: () => voices as SpeechSynthesisVoice[],
     speak: vi.fn((u: Utterance) => void spoken.push(u)),
     cancel: vi.fn(),
-  };
+  });
   const fire = (u: Utterance, type: string, init: Record<string, unknown> = {}) =>
     u.dispatchEvent(Object.assign(new Event(type), init));
+  /** Replaces the voice list and fires `voiceschanged`, as Firefox does after loading. */
+  const loadVoices = (next: Partial<SpeechSynthesisVoice>[]) => {
+    voices = next;
+    synth.dispatchEvent(new Event('voiceschanged'));
+  };
   return {
     synth: synth as unknown as SpeechSynthesis,
     Utterance: Utterance as unknown as typeof SpeechSynthesisUtterance,
     spoken,
     fire,
+    loadVoices,
     raw: synth,
   };
 }
@@ -189,6 +196,8 @@ function recorder() {
   };
   return { log, cb };
 }
+
+const EN_VOICE = { name: 'En', lang: 'en-US', default: true };
 
 describe('WebSpeechSpeaker', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -212,7 +221,7 @@ describe('WebSpeechSpeaker', () => {
   });
 
   it('ignores events from a cancelled utterance', () => {
-    const speech = fakeSpeech();
+    const speech = fakeSpeech([EN_VOICE]);
     const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en' });
     const { log, cb } = recorder();
     speaker.speak('One.', cb);
@@ -227,7 +236,7 @@ describe('WebSpeechSpeaker', () => {
   });
 
   it('reports a timeout when speech never starts', () => {
-    const speech = fakeSpeech();
+    const speech = fakeSpeech([EN_VOICE]);
     const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, {
       lang: 'en',
       startTimeoutMs: 1000,
@@ -239,13 +248,111 @@ describe('WebSpeechSpeaker', () => {
   });
 
   it('reports engine errors such as synthesis-failed', () => {
-    const speech = fakeSpeech();
+    const speech = fakeSpeech([EN_VOICE]);
     const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en' });
     const { log, cb } = recorder();
     speaker.speak('One.', cb);
     speech.fire(speech.spoken[0]!, 'error', { error: 'synthesis-failed' });
     vi.advanceTimersByTime(10_000);
     expect(log).toEqual(['speech-error synthesis-failed']);
+  });
+
+  it('speaks at once when the voices are already loaded', () => {
+    const speech = fakeSpeech([EN_VOICE]);
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en' });
+    speaker.speak('One.', recorder().cb);
+
+    expect(speech.spoken).toHaveLength(1);
+    expect(speech.spoken[0]!.voice?.name).toBe('En');
+  });
+
+  it('waits for voiceschanged so the first sentence gets the matched voice', async () => {
+    const speech = fakeSpeech();
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en' });
+    const { log, cb } = recorder();
+    speaker.speak('One.', cb);
+    await vi.advanceTimersByTimeAsync(200);
+    speech.loadVoices([
+      { name: 'Fr', lang: 'fr-FR', default: true },
+      { name: 'En', lang: 'en-GB', default: false },
+    ]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(speech.spoken).toHaveLength(1);
+    expect(speech.spoken[0]!.voice?.name).toBe('En');
+    speech.fire(speech.spoken[0]!, 'start');
+    expect(log).toEqual(['start']);
+
+    // The voice stays for the session even if the list changes again.
+    speech.loadVoices([{ name: 'Other', lang: 'en-US', default: true }]);
+    speaker.speak('Two.', cb);
+    expect(speech.spoken[1]!.voice?.name).toBe('En');
+  });
+
+  it('speaks with the default voice when no voices arrive in time', async () => {
+    const speech = fakeSpeech();
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, {
+      lang: 'en',
+      startTimeoutMs: 1000,
+      voiceWaitMs: 1500,
+    });
+    const { log, cb } = recorder();
+    speaker.speak('One.', cb);
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(speech.spoken).toHaveLength(0);
+    // The voice wait doesn't count towards the start timeout.
+    expect(log).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(speech.spoken).toHaveLength(1);
+    expect(speech.spoken[0]!.voice).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(log).toEqual(['speech-timeout speechSynthesis did not start']);
+
+    // Later sentences don't wait again.
+    speaker.speak('Two.', cb);
+    expect(speech.spoken).toHaveLength(2);
+  });
+
+  it('picks up voices that arrive after the wait, without waiting again', async () => {
+    const speech = fakeSpeech();
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, {
+      lang: 'en',
+      voiceWaitMs: 1500,
+    });
+    const { cb } = recorder();
+    speaker.speak('One.', cb);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(speech.spoken[0]!.voice).toBeNull();
+
+    speech.loadVoices([
+      { name: 'Fr', lang: 'fr-FR', default: true },
+      { name: 'En', lang: 'en-GB', default: false },
+    ]);
+    speaker.speak('Two.', cb);
+    expect(speech.spoken).toHaveLength(2);
+    expect(speech.spoken[1]!.voice?.name).toBe('En');
+
+    // Once a matching voice is picked, it stays for the session.
+    speech.loadVoices([{ name: 'Other', lang: 'en-US', default: true }]);
+    speaker.speak('Three.', cb);
+    expect(speech.spoken[2]!.voice?.name).toBe('En');
+  });
+
+  it('drops a sentence cancelled while it waits for voices', async () => {
+    const speech = fakeSpeech();
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en' });
+    const { log, cb } = recorder();
+    speaker.speak('One.', cb);
+    speaker.speak('Two.', cb);
+    speaker.cancel();
+    speaker.speak('Three.', cb);
+    speech.loadVoices([EN_VOICE]);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(speech.spoken.map((u) => u.text)).toEqual(['Three.']);
+    expect(log).toEqual(['speech-timeout speechSynthesis did not start']);
   });
 });
 
