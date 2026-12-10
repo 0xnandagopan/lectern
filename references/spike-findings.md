@@ -1,8 +1,52 @@
 # M0 spike findings
 
-[Roadmap M0](roadmap.md#m0--spike-prove-the-hard-parts) asks six questions. This file has the ElevenLabs spike's answers to question 4 and question 6, plus what it saw for question 3 on ElevenLabs. The other M0 spikes add their own sections.
+[Roadmap M0](roadmap.md#m0--spike-prove-the-hard-parts) asks six questions. The player branch (PR #4) answered questions 1, 2, 3 and 5. The ElevenLabs spike (PR #2) answered questions 4 and 6, and the ElevenLabs part of question 3.
+
+How the player answers were produced: the e2e suite on a headless Linux VM, with Chromium 153.0.8010.12 (Playwright 1.63.0) and Firefox 161.0.1 (Puppeteer, BiDi). `npm run test:e2e` writes the raw results to `.artifacts/e2e/<browser>-spike.json`, `-spike-partition.json` and `-player.json`. After M0 merged, the user also ran the extension by hand in headed desktop Chrome and Firefox. Notes that start with "Headed" come from those runs.
 
 How the ElevenLabs answers were produced: `npm run spike:elevenlabs` and `npm run spike:elevenlabs:cors` on 2026-12-08 and 2026-12-09, with the premade voice George (`JBFqnCBsd6RMkjVDRZzb`) and a restricted API key. The probes synthesized 969 characters in total. The recordings are in `tests/fixtures/elevenlabs/` (text and timing arrays only).
+
+## Q1. Audio in the player frame
+
+Yes on both browsers. Chrome needs one click inside the frame before the first play, and the player's Play button is that click. Firefox needs no click at all.
+
+| Probe (headless) | Chromium | Firefox |
+|---|---|---|
+| `HTMLAudioElement` in the frame, no gesture anywhere | `play()` rejects: `NotAllowedError ... user didn't interact with the document first` | `play()` resolves and reaches `ended` |
+| Same, after a real click inside the frame | resolves, `currentTime` reaches 0.6, `ended` after 734 ms for a 0.6 s tone | resolves and reaches `ended`, but with `MediaError 3: OnMediaSinkAudioError` after about 50 ms. With no audio device, the clock jumps to the end |
+| Control: an ordinary web page, no gesture | `NotAllowedError` | `NotAllowedError` |
+
+- A toolbar click doesn't count as a gesture in the frame. That matches [architecture §4](architecture.md#4-audio-pipeline): the first play needs one click on the mini-player. Firefox exempts the extension frame from autoplay blocking, while the web control on the same browser is blocked.
+- Headless Chromium plays through a fake sink at real speed. Headless Firefox has no sink, so it never tested playback speed.
+- Playwright and Puppeteer give the page a user gesture whenever they evaluate script. So the no-gesture probe starts from the content script on connect (`?lectern-autoprobe=audio`), and the test reads the result afterwards. The page's `hasBeenActive` was `false` at probe time in both browsers.
+- Headed: on Chrome, no click on the page content is needed. Loading an essay, clicking the toolbar button and then pressing the player's Play button starts reading. Firefox behaves the same. These runs read with Web Speech, which M0's player uses; the `HTMLAudioElement` rows above are still headless only.
+
+## Q2. `CSS.highlights` from the content script
+
+It works from the content-script world on both browsers, so Chrome and Firefox don't need the overlay fallback.
+
+- Headless: a pixel check on the highlighted sentence passes in both browsers, and the page's main world reads the same ranges from `CSS.highlights`.
+- Headed: the sentence highlight works on desktop Chrome and Firefox.
+- The highlight CSS goes in through `scripting.insertCSS` from the background, which the page CSP can't block. If that call fails, the content script falls back to a `<style>` element.
+
+## Q3. Calls and storage in the player frame
+
+Provider calls work from the frame, and IndexedDB in the frame is not partitioned, so the audio cache can stay there. Firefox's frame can't request permissions, though.
+
+| Probe (headless) | Chromium | Firefox |
+|---|---|---|
+| `fetch https://api.elevenlabs.io/v1/models` from the frame, no key, optional permission not granted | HTTP 404 (`workspace_not_found`), `response.type` `cors`, body readable. Node gets the same 404 | HTTP 404, `cors`, body readable |
+| `permissions` API in the frame | present. `contains()` is `false` | missing. A moz-extension frame inside a web page only gets `extension, i18n, manifest, menus, runtime, storage, test, trial, userScripts` |
+| IndexedDB in the frame, write on `127.0.0.1`, read on `localhost` | shared, not partitioned. `hasStorageAccess()` true | shared. `hasStorageAccess()` false, yet the value is there |
+| Control: web iframe from `localhost` inside `127.0.0.1` | partitioned (top-level `localhost` reads `null`) | partitioned |
+
+- Both drivers switch storage partitioning off by default: Playwright disables `ThirdPartyStoragePartitioning`, and Puppeteer's Firefox profile sets `cookieBehavior` 0. The partition test turns it back on, and the web control proves it is on.
+- The e2e build has host access to both sites, which is what activeTab gives after a click in production. A frame without host access wasn't tested.
+- On Firefox the frame can't call `permissions.request()`, so the options page or the background has to request the provider host. `storage` works in the frame on both browsers, so the frame can read keys.
+
+### ElevenLabs from an extension page
+
+`npm run spike:elevenlabs:cors` loads the production Chrome build, which has no host permissions, opens `player.html`, and calls ElevenLabs from that page. `GET /v2/voices` returned 200 and `POST …/stream/with-timestamps` returned 200 with two JSON lines, 9 aligned characters and audio. ElevenLabs answers preflights with `Access-Control-Allow-Origin: *` and `Access-Control-Allow-Headers: *`, so `xi-api-key` passes. The page could read `character-cost`, `request-id`, `history-item-id`, `current-concurrent-requests` and `maximum-concurrent-requests`. Firefox wasn't tested, because the e2e harness can't open `moz-extension://` pages.
 
 ## Q4. ElevenLabs alignment to source text
 
@@ -40,6 +84,19 @@ All 16 probes map 100% of the source text with no skipped entries and no estimat
 
 Word boundaries above come from `Intl.Segmenter`, which the adapter uses until the text pipeline's segmenter lands. Some of its choices matter for highlighting and belong to the text pipeline: `2026’s` becomes `2026` and `s`; `12/08/2026` becomes three words; `a.m.` loses its final period; `50°F` becomes `50` and `F`.
 
+## Q5. Web Speech `boundary` events
+
+Still open. No run has measured boundary events on a desktop voice yet. Headless runs have no voices, and the headed runs found a voice-loading bug instead.
+
+| Probe (headless) | Chromium | Firefox |
+|---|---|---|
+| Voices (frame / content script) | 0 / 0. `voiceschanged` fired in the content script only | 0 / 0 |
+| `speak()` events after a gesture (frame / content script) | `error(synthesis-failed)` after 1 to 2 ms. No `start`, `boundary` or `end` | no events in 5 s, and `pending` stays true. The engine's Play run got an `error` with no code |
+
+- Web Speech runs in the player frame. Voices and events were the same in the frame and the content script on both browsers. The Play click lands in the frame and gives it the activation that Chrome needs. It also keeps the content script out of audio, per [architecture §2](architecture.md#2-components).
+- Headed, Firefox: the first Play read in a noisy default voice, and later Plays read the same sentence in a clearer voice. Firefox fills the voice list after the first `getVoices()` call, so the first utterance found no voices, got no `utterance.voice`, and fell back to the engine's default. `WebSpeechSpeaker` in [`speakers.ts`](../src/shared/player/speakers.ts) now waits up to 1.5 s for `voiceschanged` before the first sentence when the list is empty, then keeps the picked voice for the whole session.
+- To measure boundary events on a desktop, check: the `getVoices()` count after `voiceschanged`; `start`, `boundary` (`name`, `charIndex`, `charLength`) and `end` for a two-sentence utterance with the default voice; whether `charLength` is 0, in which case the speaker measures the word itself; and whether `boundary` events keep up at `rate` 1.5. Run `npx vitest run --config vitest.e2e.config.ts tests/e2e/spike.e2e.test.ts -t Q5` in a headed browser. The test already branches on voice count. Repeat on Linux, macOS and Windows.
+
 ## Q6. Voice and style catalogs
 
 ### ElevenLabs (verified live)
@@ -71,7 +128,7 @@ The model list is the same for any key, so it can be cached for a long time.
 
 Decision: voices `api`, models `api`, tags `bundled`. The bundled catalog in `src/config/style-catalogs/elevenlabs.json` has 27 narration-friendly tags from those pages, with the source URL and date. Because tags are open-ended, free text is accepted too and sent as `[text]`. Voice settings stay hidden in M1; speed comes from the player's `playbackRate` on v4 and from `voice_settings.speed` on other models.
 
-**Usage.** `GET /v1/user/subscription` (and `GET /v1/user`) return 401 with `detail.status: "missing_permissions"`: "The API key you used is missing the permission user_read". ElevenLabs lets users restrict keys, and a key made for TTS alone won't have `user_read`. For M4 this means remaining-quota display works only when the user's key has that permission. Options should say so, and `getUsage()` returns `null` in this case rather than failing. Every TTS response also carries a `character-cost` header, which an extension page can read (see Q3 below). Summing it gives a usage meter for any key. On this key it was 0.8× the model's multiplier per code point (Flash: 375 chars cost 150; v4: 40 chars cost 32), so the account appears to have a discount; don't assume list rates.
+**Usage.** `GET /v1/user/subscription` (and `GET /v1/user`) return 401 with `detail.status: "missing_permissions"`: "The API key you used is missing the permission user_read". ElevenLabs lets users restrict keys, and a key made for TTS alone won't have `user_read`. For M4 this means remaining-quota display works only when the user's key has that permission. Options should say so, and `getUsage()` returns `null` in this case rather than failing. Every TTS response also carries a `character-cost` header, which an extension page can read (see [Q3](#q3-calls-and-storage-in-the-player-frame)). Summing it gives a usage meter for any key. On this key it was 0.8× the model's multiplier per code point (Flash: 375 chars cost 150; v4: 40 chars cost 32), so the account appears to have a discount; don't assume list rates.
 
 **Time to first chunk** on `stream/with-timestamps`, warm: Flash v2.5 127 to 155 ms (684 ms on the first call of the run), v4 Turbo 145 ms, Multilingual v2 296 ms, v3 507 ms, v4 843 ms.
 
@@ -97,7 +154,3 @@ No key was available. From the [SSE](https://docs.cartesia.ai/api-reference/tts/
 - Timing: set `add_timestamps: true`. SSE and WebSocket send `type: "timestamps"` events with `word_timestamps: { words, start, end }` (seconds). `use_normalized_timestamps` picks normalized or original words.
 - Output: SSE and WebSocket return only raw PCM (`pcm_f32le`, `pcm_s16le`, μ-law, A-law), so the player needs the WAV wrapper.
 - Usage: `GET /balance` returns `remaining_credits`, but only with an admin key (`sk_car_admin_…`). Lectern shouldn't ask users for one, so Cartesia gets no remaining-quota display.
-
-## Q3, ElevenLabs part: calls from an extension page
-
-`npm run spike:elevenlabs:cors` loads the production Chrome build, which has no host permissions, opens `player.html`, and calls ElevenLabs from that page. `GET /v2/voices` returned 200 and `POST …/stream/with-timestamps` returned 200 with two JSON lines, 9 aligned characters and audio. ElevenLabs answers preflights with `Access-Control-Allow-Origin: *` and `Access-Control-Allow-Headers: *`, so `xi-api-key` passes. The page could read `character-cost`, `request-id`, `history-item-id`, `current-concurrent-requests` and `maximum-concurrent-requests`. Firefox wasn't tested, because the e2e harness can't open `moz-extension://` pages.
