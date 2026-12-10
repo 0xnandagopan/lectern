@@ -155,7 +155,7 @@ The player frame owns the clock. It does a binary search on `audio.currentTime` 
 |------|-------|---------------|
 | Settings | `storage.local` | Default provider. Voice + style selection **per provider**. Speed, colours, word-highlight toggle (default off), read-captions toggle (default off) |
 | Style catalogs | `storage.local` | `{ [provider]: { voices, stylesByVoice, source, fetchedAt } }`. Refreshed on demand or when older than 7 days. `bundled` catalogs ship in `src/config/style-catalogs/` |
-| API keys | `storage.local` (never `storage.sync`) | `{ provider: key }`. Read only by the player frame / options page |
+| API keys | `storage.local` (never `storage.sync`) | `{ provider: key }`. Read only by the player frame / options page. On Chrome the background calls `storage.local.setAccessLevel('TRUSTED_CONTEXTS')`, so content scripts can't read storage at all. Firefox has no such call, so there the guarantee is that no content-script code path reads the key. A player frame uses the key only after the background confirms that Lectern's content script created it (`frame-trust.ts`), because a page can load its own copy of `player.html` |
 | Resume points | `storage.local` | `{ [sha256(canonicalUrl)]: { textHash, sentenceIdx, updatedAt } }`. Ignored if `textHash` no longer matches |
 | Usage stats *(post-v1)* | `storage.local` | `{ [yyyy-mm]: { [provider]: chars } }` |
 | Audio cache | IndexedDB (extension origin) | Key `sha256(provider · model · voice · styleSelection · chunkText)` → `{ blob, mime, timeline }`. **200 MB LRU, 30-day expiry** (decided). May need `unlimitedStorage` |
@@ -190,7 +190,7 @@ Page scripts can see the frame element but **can't read** extension-origin conte
 }
 ```
 - `activeTab` + `scripting`: inject only into the tab the user invoked on, with no always-on content script (NFR-6).
-- Provider host permissions are requested **when the user enables that provider** in options. (Post-v1) The rates host is requested the first time the user presses **Refresh prices**.
+- Provider host permissions are requested **when the user enables that provider** in options. Granting it counts as consent to send article text to that provider. If the user later removes it in the browser, the background switches the provider back to the browser voice. (Post-v1) The rates host is requested the first time the user presses **Refresh prices**.
 - The remote `rates.json` is **data only**. It's validated against a JSON schema and never executed, which keeps it within MV3's no-remote-code rule.
 - `use_dynamic_url` (Chrome) reduces fingerprinting of the extension through its web-accessible resource. Firefox already uses per-install UUID URLs.
 - Possibly `unlimitedStorage` for the cache, decided in v1.x.

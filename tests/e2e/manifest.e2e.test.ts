@@ -7,6 +7,15 @@ async function readManifest(dir: string): Promise<Record<string, unknown>> {
   return JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8'));
 }
 
+/** Every .js and .html file in a build, with its contents. */
+async function bundleFiles(dir: string): Promise<Array<[string, string]>> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  const files = entries
+    .filter((e) => e.isFile() && /\.(js|html)$/.test(e.name))
+    .map((e) => path.join(e.parentPath, e.name));
+  return Promise.all(files.map(async (f) => [path.relative(dir, f), await readFile(f, 'utf8')] as [string, string]));
+}
+
 const PRODUCTION_BUILDS = { chrome: CHROME_BUILD, firefox: FIREFOX_BUILD };
 const E2E_BUILDS = { chrome: CHROME_E2E_BUILD, firefox: FIREFOX_E2E_BUILD };
 
@@ -21,6 +30,17 @@ describe.each(Object.entries(PRODUCTION_BUILDS))('%s production manifest', (brow
     // Provider hosts are optional and requested at runtime (architecture.md §8).
     expect(manifest.optional_host_permissions).toEqual(['https://api.elevenlabs.io/*']);
     expect(manifest).toHaveProperty('action');
+    // A full tab, so the settings have room; the player's Settings button opens it.
+    expect(manifest.options_ui).toEqual({ page: 'options.html', open_in_tab: true });
+  });
+
+  it('bundles no API key and no e2e-only ElevenLabs redirect', async () => {
+    for (const [file, code] of await bundleFiles(dir)) {
+      // ElevenLabs keys are `sk_` and 48 hex digits. Keys come from storage only.
+      expect(code, file).not.toMatch(/sk_[0-9a-f]{32,}/);
+      expect(code, file).not.toContain('ELEVENLABS_API_KEY');
+      expect(code, file).not.toContain('e2eElevenLabsBase');
+    }
   });
 
   it('leaves the e2e hooks and spike probes out of the bundles', async () => {
@@ -83,7 +103,8 @@ describe.each(Object.entries(E2E_BUILDS))('%s e2e manifest', (_browser, dir) => 
         run_at: 'document_idle',
       },
     ]);
-    // Stands in for activeTab, which needs a toolbar click.
-    expect(manifest.host_permissions).toEqual(fixtureHosts);
+    // Stands in for activeTab, which needs a toolbar click. ElevenLabs is
+    // granted up front because headless browsers can't answer the prompt.
+    expect(manifest.host_permissions).toEqual([...fixtureHosts, 'https://api.elevenlabs.io/*']);
   });
 });

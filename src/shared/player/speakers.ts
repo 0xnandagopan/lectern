@@ -2,19 +2,32 @@
  * Sentence speakers: speak one sentence and report start, word boundaries,
  * end and errors. The engine chains them sentence by sentence.
  */
+import type { PlayerErrorCode } from './protocol';
+
+/** Errors a speaker can report. The engine adds `not-loaded` and `speech-unsupported`. */
+export type SpeakerErrorCode = Exclude<PlayerErrorCode, 'not-loaded' | 'speech-unsupported'>;
 
 export interface SpeakCallbacks {
   onStart(): void;
   /** Offsets relative to the sentence text. */
   onBoundary(charIndex: number, charLength: number): void;
   onEnd(): void;
-  onError(code: 'speech-error' | 'speech-timeout', message: string): void;
+  onError(code: SpeakerErrorCode, message: string): void;
 }
 
 export interface SentenceSpeaker {
-  speak(text: string, callbacks: SpeakCallbacks): void;
+  /**
+   * `index` is the sentence's position in the loaded list. Speakers that
+   * synthesize several sentences per request (ElevenLabs) need it.
+   */
+  speak(text: string, callbacks: SpeakCallbacks, index?: number): void;
   /** Stops the current sentence. Its callbacks never fire afterwards. */
   cancel(): void;
+  /**
+   * Optional. Like `cancel`, but the speaker may resume the same sentence
+   * from where it stopped on the next `speak` of that index.
+   */
+  pause?(): void;
 }
 
 /** Length of the word at `charIndex`, for engines that report no charLength. */
@@ -28,6 +41,8 @@ type Timer = ReturnType<typeof setTimeout>;
 export interface WebSpeechOptions {
   lang: string;
   rate?: number;
+  /** The user's voice from settings, used when it speaks the page's language. */
+  voiceURI?: string | null;
   /** No `start` within this time counts as a failure (no voices, no engine). */
   startTimeoutMs?: number;
   /** How long the first sentence waits for an empty voice list to fill. */
@@ -87,7 +102,7 @@ export class WebSpeechSpeaker implements SentenceSpeaker {
     const utterance = new this.Utterance(text);
     utterance.lang = this.options.lang;
     utterance.rate = this.options.rate ?? 1;
-    this.#voice ??= pickVoice(this.synth.getVoices(), this.options.lang) ?? undefined;
+    this.#voice ??= pickVoice(this.synth.getVoices(), this.options.lang, this.options.voiceURI) ?? undefined;
     if (this.#voice) utterance.voice = this.#voice;
 
     let started = false;
@@ -155,14 +170,19 @@ function waitForVoices(synth: SpeechSynthesis, timeoutMs: number): Promise<void>
   });
 }
 
-/** The default voice when it matches the language, else the first match. */
+/**
+ * The preferred voice when it matches the language, else the default voice
+ * when it does, else the first match.
+ */
 export function pickVoice(
   voices: readonly SpeechSynthesisVoice[],
   lang: string,
+  preferredURI?: string | null,
 ): SpeechSynthesisVoice | null {
   const base = lang.toLowerCase().split('-')[0];
   const matching = voices.filter((v) => v.lang.toLowerCase().split(/[-_]/)[0] === base);
-  return matching.find((v) => v.default) ?? matching[0] ?? null;
+  const preferred = preferredURI ? matching.find((v) => v.voiceURI === preferredURI) : undefined;
+  return preferred ?? matching.find((v) => v.default) ?? matching[0] ?? null;
 }
 
 export interface TimerSpeakerOptions {

@@ -18,6 +18,14 @@ export interface TestPage {
   screenshot(file: string): Promise<void>;
   /** A real mouse click at viewport coordinates. It counts as a user gesture. */
   click(x: number, y: number): Promise<void>;
+  /**
+   * Runs `fn` in the main world of the first frame whose URL contains
+   * `urlPart`, such as the player frame. Extension frames see the extension
+   * APIs there (`browser` on Firefox, `chrome` on Chromium).
+   */
+  evaluateInFrame<T>(urlPart: string, fn: (arg: string) => T, arg: string): Promise<T>;
+  reload(): Promise<void>;
+  close(): Promise<void>;
 }
 
 export interface LaunchOptions {
@@ -46,6 +54,8 @@ export interface ExtensionSession {
    */
   evaluateInBackground?: <T>(fn: (arg: string) => T, arg: string) => Promise<T>;
   newPage(): Promise<TestPage>;
+  /** URLs of the open tabs. Firefox leaves out moz-extension:// tabs. */
+  pageUrls(): Promise<string[]>;
   /** Console lines from every page opened in this session. */
   logs: string[];
   /** Writes `logs` to `.artifacts/e2e/<browser>-<name>.log`, then closes. */
@@ -53,6 +63,12 @@ export interface ExtensionSession {
 }
 
 const LAUNCH_TIMEOUT_MS = 30_000;
+
+function frameWith<F extends { url(): string }>(frames: F[], urlPart: string): F {
+  const frame = frames.find((f) => f.url().includes(urlPart));
+  if (!frame) throw new Error(`no frame whose URL contains ${urlPart}`);
+  return frame;
+}
 
 export async function artifactPath(file: string): Promise<string> {
   await mkdir(ARTIFACTS_DIR, { recursive: true });
@@ -132,8 +148,12 @@ export async function launchChromium(
         evaluate: (fn, arg) => page.evaluate(fn, arg),
         screenshot: async (file) => void (await page.screenshot({ path: file })),
         click: (x, y) => page.mouse.click(x, y),
+        evaluateInFrame: (urlPart, fn, arg) => frameWith(page.frames(), urlPart).evaluate(fn, arg),
+        reload: async () => void (await page.reload()),
+        close: () => page.close(),
       };
     },
+    pageUrls: async () => context.pages().map((p) => p.url()),
     close: (logName) => saveLogAndClose(`chromium-${logName}.log`, logs, () => context.close()),
   };
 }
@@ -187,8 +207,13 @@ export async function launchFirefox(
         evaluate: (fn, arg) => page.evaluate(fn, arg) as Promise<Awaited<ReturnType<typeof fn>>>,
         screenshot: async (file) => void (await page.screenshot({ path: file })),
         click: (x, y) => page.mouse.click(x, y),
+        evaluateInFrame: (urlPart, fn, arg) =>
+          frameWith(page.frames(), urlPart).evaluate(fn, arg) as Promise<Awaited<ReturnType<typeof fn>>>,
+        reload: async () => void (await page.reload()),
+        close: () => page.close(),
       };
     },
+    pageUrls: async () => (await browser.pages()).map((p) => p.url()),
     close: (logName) => saveLogAndClose(`firefox-${logName}.log`, logs, () => browser.close()),
   };
 }

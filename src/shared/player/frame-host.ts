@@ -1,3 +1,4 @@
+import { registerFrameNonce } from './frame-trust';
 import {
   CONNECT_TYPE,
   PROTOCOL_VERSION,
@@ -12,7 +13,7 @@ import {
 export const PLAYER_HOST_TAG = 'lectern-player';
 
 const CONNECT_TIMEOUT_MS = 10_000;
-const FRAME_WIDTH_PX = 320;
+const FRAME_WIDTH_PX = 360;
 const FRAME_HEIGHT_PX = 64;
 
 export interface PlayerFrame {
@@ -33,6 +34,12 @@ export interface MountOptions {
   frameOrigins: string[];
   onEvent(message: FrameToPage): void;
   timeoutMs?: number;
+  /**
+   * Tells the background this nonce belongs to a frame Lectern created, so
+   * the frame may use the saved provider key (frame-trust.ts). Resolves
+   * before the frame loads.
+   */
+  registerNonce?: (nonce: string) => Promise<unknown>;
 }
 
 function randomNonce(): string {
@@ -80,8 +87,14 @@ export function mountPlayerFrame(doc: Document, options: MountOptions): Promise<
     'border: 0; width: 100%; height: 100%; border-radius: 12px; color-scheme: normal; ' +
       'box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25); background: transparent;',
   );
-  iframe.src = `${options.playerUrl}#${nonce}`;
-  shadow.append(iframe);
+  // The frame asks about its nonce once it connects, so register first.
+  // If that fails, the frame still works, with the browser voice only.
+  void (options.registerNonce ?? registerFrameNonce)(nonce)
+    .catch(() => {})
+    .then(() => {
+      iframe.src = `${options.playerUrl}#${nonce}`;
+      shadow.append(iframe);
+    });
 
   return new Promise((resolve, reject) => {
     const channel = new MessageChannel();

@@ -3,13 +3,249 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Lectern options</title>
+    <meta name="manifest.open_in_tab" content="true" />
+    <title>Lectern settings</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fdfaf3;
+        --panel: #fff;
+        --fg: #222;
+        --muted: #5f5a52;
+        --accent: #8a5a12;
+        --accent-fg: #fff;
+        --border: #e2dccd;
+        --ok: #1d6b35;
+        --error: #a62a1f;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1c1a17;
+          --panel: #262420;
+          --fg: #eee;
+          --muted: #b3ada4;
+          --accent: #f6c453;
+          --accent-fg: #1c1a17;
+          --border: #4a453c;
+          --ok: #7fd49a;
+          --error: #ff9a8f;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 15px/1.5 system-ui, sans-serif;
+      }
+      main {
+        box-sizing: border-box;
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 24px 16px 48px;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 24px;
+      }
+      h2 {
+        margin: 0 0 8px;
+        font-size: 17px;
+      }
+      section {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px;
+        margin: 16px 0;
+      }
+      fieldset {
+        border: 0;
+        margin: 0;
+        padding: 0;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      .choice {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        padding: 8px 0;
+      }
+      .choice input {
+        margin-top: 4px;
+      }
+      .choice strong {
+        display: block;
+      }
+      .hint,
+      .choice small {
+        color: var(--muted);
+      }
+      .hint {
+        margin: 4px 0 12px;
+        font-size: 14px;
+      }
+      label.field {
+        display: block;
+        margin: 12px 0 4px;
+        font-weight: 600;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      input[type='password'],
+      input[type='text'],
+      select {
+        box-sizing: border-box;
+        min-height: 36px;
+        padding: 6px 8px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+        color: var(--fg);
+        font: inherit;
+      }
+      #api-key {
+        flex: 1;
+        min-width: 200px;
+        font-family: ui-monospace, monospace;
+      }
+      select {
+        width: 100%;
+      }
+      button {
+        min-height: 36px;
+        padding: 6px 14px;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        background: var(--panel);
+        color: var(--fg);
+        font: inherit;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-fg);
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      [role='status'] {
+        min-height: 1.5em;
+        margin: 8px 0 0;
+        font-size: 14px;
+      }
+      [data-tone='ok'] {
+        color: var(--ok);
+      }
+      [data-tone='error'] {
+        color: var(--error);
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+      }
+      .actions [role='status'] {
+        margin: 0;
+      }
+      a {
+        color: var(--accent);
+      }
+    </style>
   </head>
   <body>
-    <!-- Placeholder. API keys, voices and highlight colours come later. -->
-    <main id="options">
-      <h1>Lectern</h1>
-      <p>Settings will appear here.</p>
+    <main>
+      <h1>Lectern settings</h1>
+      <p class="hint">Choose the voice that reads articles to you. Settings apply the next time you press Play.</p>
+
+      <form id="settings-form" novalidate>
+        <section aria-labelledby="provider-heading">
+          <h2 id="provider-heading">Voice provider</h2>
+          <fieldset>
+            <legend class="sr-only">Voice provider</legend>
+            <label class="choice">
+              <input type="radio" name="provider" value="webspeech" checked />
+              <span>
+                <strong>Browser voice</strong>
+                <small>Free and built into your browser. The text stays on this computer, unless your system voice is an online one.</small>
+              </span>
+            </label>
+            <label class="choice">
+              <input type="radio" name="provider" value="elevenlabs" />
+              <span>
+                <strong>ElevenLabs</strong>
+                <small>Expressive AI voices with your own API key. While Lectern reads, it sends the article text to ElevenLabs.</small>
+              </span>
+            </label>
+          </fieldset>
+        </section>
+
+        <section aria-labelledby="elevenlabs-heading">
+          <h2 id="elevenlabs-heading">ElevenLabs</h2>
+          <p class="hint">
+            Create a key in your
+            <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer">ElevenLabs account</a>
+            with the Text to Speech and Voices (read) permissions. Lectern keeps it in this browser only and sends it to
+            api.elevenlabs.io and nowhere else.
+          </p>
+          <label class="field" for="api-key">API key</label>
+          <div class="row">
+            <input id="api-key" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-state" />
+            <button type="button" id="toggle-key" aria-controls="api-key" aria-pressed="false">Show</button>
+          </div>
+          <p id="key-state" class="hint">No key saved.</p>
+          <div class="row">
+            <button type="button" id="check-key">Check key</button>
+            <button type="button" id="remove-key" disabled>Remove saved key</button>
+          </div>
+          <p id="key-status" role="status"></p>
+
+          <label class="field" for="voice">Voice</label>
+          <select id="voice"></select>
+          <label class="field" for="model">Model</label>
+          <select id="model"></select>
+          <div class="row" style="margin-top: 12px">
+            <button type="button" id="refresh">Refresh voices and models</button>
+            <button type="button" id="test-elevenlabs">Test voice</button>
+          </div>
+          <p id="catalog-status" role="status"></p>
+        </section>
+
+        <section aria-labelledby="webspeech-heading">
+          <h2 id="webspeech-heading">Browser voice</h2>
+          <p class="hint">Used when ElevenLabs is off, has no key, or fails.</p>
+          <label class="field" for="webspeech-voice">Voice</label>
+          <select id="webspeech-voice"></select>
+          <div class="row" style="margin-top: 12px">
+            <button type="button" id="test-webspeech">Test voice</button>
+          </div>
+          <p id="webspeech-status" role="status"></p>
+        </section>
+
+        <div class="actions">
+          <button type="submit" id="save" class="primary">Save</button>
+          <p id="save-status" role="status"></p>
+        </div>
+      </form>
     </main>
+    <script type="module" src="./main.ts"></script>
   </body>
 </html>

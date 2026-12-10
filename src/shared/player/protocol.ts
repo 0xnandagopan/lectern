@@ -38,7 +38,12 @@ export interface ConnectMessage {
   nonce: string;
 }
 
-/** `timer` is a silent stand-in that paces sentences by length (tests, demos). */
+/**
+ * `webspeech` asks for real speech: the frame uses the provider from the
+ * user's settings (ElevenLabs when it is chosen and a key is saved) and
+ * falls back to the browser's speech. The name predates provider settings.
+ * `timer` is a silent stand-in that paces sentences by length (tests, demos).
+ */
 export type DriverName = 'webspeech' | 'timer';
 
 /** Spike probes. The frame answers them in e2e builds only. */
@@ -66,7 +71,17 @@ export type PlayerErrorCode =
   | 'not-loaded'
   | 'speech-unsupported'
   | 'speech-error'
-  | 'speech-timeout';
+  | 'speech-timeout'
+  // A provider such as ElevenLabs failed. The frame pauses and offers the browser voice.
+  | 'provider-key-missing'
+  | 'provider-auth'
+  | 'provider-permission'
+  | 'provider-quota'
+  | 'provider-network'
+  | 'provider-error'
+  // The browser blocked or failed audio playback in the frame.
+  | 'audio-blocked'
+  | 'audio-error';
 
 export type FrameToPage =
   | { type: 'ready'; protocol: typeof PROTOCOL_VERSION }
@@ -98,6 +113,14 @@ const ERROR_CODES: readonly string[] = [
   'speech-unsupported',
   'speech-error',
   'speech-timeout',
+  'provider-key-missing',
+  'provider-auth',
+  'provider-permission',
+  'provider-quota',
+  'provider-network',
+  'provider-error',
+  'audio-blocked',
+  'audio-error',
 ] satisfies PlayerErrorCode[];
 
 type Fields = Record<string, unknown>;

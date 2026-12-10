@@ -60,8 +60,9 @@ export default defineConfig({
         gecko: {
           id: GECKO_ID,
           strict_min_version: FIREFOX_MIN_VERSION,
-          // M0 sends nothing anywhere. Revisit when provider calls land,
-          // because page text will then go to the TTS provider the user picks.
+          // Still 'none', but out of date: with ElevenLabs chosen, the player
+          // sends article text (and the user's key) to api.elevenlabs.io. The
+          // maintainer sets the real categories before publishing to AMO.
           data_collection_permissions: { required: ['none'] },
         },
         gecko_android: { strict_min_version: FIREFOX_ANDROID_MIN_VERSION },
@@ -71,7 +72,9 @@ export default defineConfig({
     if (mode === E2E_MODE) {
       // Stands in for the activeTab grant a toolbar click gives. Chrome's
       // scripting.insertCSS needs it; content_scripts matches don't count.
-      manifest.host_permissions = E2E_CONTENT_SCRIPT_MATCHES;
+      // ElevenLabs is granted up front because a headless browser can't
+      // answer the permission prompt the options page shows.
+      manifest.host_permissions = [...E2E_CONTENT_SCRIPT_MATCHES, 'https://api.elevenlabs.io/*'];
       manifest.content_scripts = [
         {
           matches: E2E_CONTENT_SCRIPT_MATCHES,

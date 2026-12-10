@@ -46,10 +46,15 @@ export function frameProbe(page: TestPage, name: ProbeName, arg?: string, timeou
 
 /** Runs the speech probe in the content script's own world. */
 export function contentSpeechProbe(page: TestPage, timeoutMs = PLAYER_TIMEOUT_MS) {
+  return contentProbe(page, 'speech', timeoutMs);
+}
+
+/** Runs a probe in the content script's own world. */
+export function contentProbe(page: TestPage, name: 'speech' | 'storage', timeoutMs = PLAYER_TIMEOUT_MS) {
   return runProbe(
     page,
-    `${E2E_ATTR.contentProbe}speech`,
-    () => command(page, { cmd: 'content-probe', name: 'speech' }),
+    `${E2E_ATTR.contentProbe}${name}`,
+    () => command(page, { cmd: 'content-probe', name }),
     timeoutMs,
   );
 }
@@ -69,7 +74,10 @@ export async function playerRect(page: TestPage): Promise<Rect> {
  * click, which gives the frame a user gesture. The frame reports where its
  * elements are through the `layout` probe.
  */
-export async function clickInFrame(page: TestPage, element: 'play' | 'stop' | 'label'): Promise<void> {
+export async function clickInFrame(
+  page: TestPage,
+  element: 'play' | 'stop' | 'label' | 'settings' | 'fallback',
+): Promise<void> {
   const layout = await frameProbe(page, 'layout');
   const [x, y, w, h] = layout[element] as Rect;
   const [left, top] = await playerRect(page);
