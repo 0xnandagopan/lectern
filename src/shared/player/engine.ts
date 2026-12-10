@@ -55,7 +55,30 @@ export class SentenceEngine {
       return;
     }
     if (this.#state === 'playing') return;
-    if (this.#state === 'ended' || this.#state === 'error') this.#index = 0;
+    // After an error, Play retries the sentence that failed. A seek that
+    // could not start speech (no user gesture in the frame yet) resumes there.
+    if (this.#state === 'ended') this.#index = 0;
+    this.#setState('playing');
+    this.#speakCurrent();
+  }
+
+  /**
+   * Jumps to sentence `index`: cancels the current speech, then plays from
+   * there, or, with `play` false, waits there paused. Out-of-range indexes
+   * are ignored.
+   */
+  seek(index: number, play = true): void {
+    if (!this.#speaker || this.#sentences.length === 0) {
+      this.#fail('not-loaded', 'nothing to play');
+      return;
+    }
+    if (!Number.isSafeInteger(index) || index < 0 || index >= this.#sentences.length) return;
+    this.#speaker.cancel();
+    this.#index = index;
+    if (!play) {
+      this.#setState('paused');
+      return;
+    }
     this.#setState('playing');
     this.#speakCurrent();
   }

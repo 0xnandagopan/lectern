@@ -14,24 +14,35 @@ export type E2eCommand =
   | { cmd: 'load'; driver: DriverName; msPerChar?: number }
   | { cmd: 'frame'; message: unknown }
   | { cmd: 'word-highlight'; on: boolean }
+  /** Runs what a repeat toolbar click runs: read from the current selection. */
+  | { cmd: 'toolbar' }
   | { cmd: 'content-probe'; name: 'speech' };
 
 /** The widest line box of each sentence, `[x, y, width, height]`. */
 function rectsOf(session: PageSession): number[][] {
-  return session.spans.map(({ range }) => {
+  return session.spans.map((_, index) => {
+    const range = session.rangeOf(index);
     const rects = [...range.getClientRects()];
     const r = rects.reduce((a, b) => (b.width > a.width ? b : a), rects[0] ?? range.getBoundingClientRect());
     return [r.x, r.y, r.width, r.height].map((n) => Math.round(n));
   });
 }
 
-export function installE2eHooks(doc: Document, session: PageSession): void {
+export function installE2eHooks(doc: Document, session: PageSession, onToolbarClick: () => void): void {
   const root = doc.documentElement;
   const reportRects = () => root.setAttribute(E2E_ATTR.sentenceRects, JSON.stringify(rectsOf(session)));
   reportRects();
+  root.setAttribute(E2E_ATTR.spans, JSON.stringify(session.spans.map((span) => span.text)));
+  const started: number[] = [];
 
   session.onEvent = (message) => {
-    if (message.type === 'sentence-start') reportRects();
+    if (message.type === 'sentence-start') {
+      reportRects();
+      started.push(message.index);
+      root.setAttribute(E2E_ATTR.started, JSON.stringify(started));
+    }
+    // A pause can follow a scroll, so the rects are measured again.
+    if (message.type === 'state') reportRects();
     if (message.type === 'probe-result') {
       root.setAttribute(`${E2E_ATTR.frameProbe}${message.name}`, message.result);
     }
@@ -59,6 +70,8 @@ export function installE2eHooks(doc: Document, session: PageSession): void {
     }
     switch (command.cmd) {
       case 'load':
+        started.length = 0;
+        root.removeAttribute(E2E_ATTR.started);
         session.load(command.driver, command.msPerChar);
         break;
       case 'frame': {
@@ -68,6 +81,9 @@ export function installE2eHooks(doc: Document, session: PageSession): void {
       }
       case 'word-highlight':
         session.setWordHighlight(command.on === true);
+        break;
+      case 'toolbar':
+        onToolbarClick();
         break;
       case 'content-probe':
         void probeSpeech(doc.defaultView ?? window).then((result) =>

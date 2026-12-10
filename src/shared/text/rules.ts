@@ -20,6 +20,10 @@
  *   only text that is itself invisible is skipped, because a child can set
  *   `visibility: visible`. A closed `<details>` shows only its `<summary>`.
  * - A skipped block-level element still ends the block around it.
+ * - An element is block-level when its tag is (`<p>`, `<div>`, `<li>` and so
+ *   on) or when its computed `display` is (`block`, `flex`, `grid`,
+ *   `list-item`, `table-cell` and so on). So a `<span style="display:block">`
+ *   starts a new block, and its text can't run into the next line's.
  */
 import type { BlockKind, ReadingOptions, SkipReason } from './types';
 
@@ -74,7 +78,7 @@ export function ruleFor(el: Element, ctx: RuleContext): SkipReason | 'silent' | 
     if (FALLBACK_SILENT_TAGS.has(tag) || FALLBACK_SILENT_ROLES.has(el.getAttribute('role') ?? '')) return 'silent';
   }
   if (isHidden(el, ctx.view)) return 'hidden';
-  if (tag === 'PRE' || (tag === 'CODE' && fillsItsBlock(el))) return 'code';
+  if (tag === 'PRE' || (tag === 'CODE' && fillsItsBlock(el, ctx.view))) return 'code';
   if (isFootnoteMarker(el, tag)) return 'footnote-marker';
   if (!ctx.options.readFootnotes && el.matches(FOOTNOTES_SELECTOR)) return 'footnotes';
   if (tag === 'TABLE' && !ctx.options.readTables && isDataTable(el)) return 'table';
@@ -94,8 +98,26 @@ export function isVisible(el: Element, view: Window | null): boolean {
   return visibility !== 'hidden' && visibility !== 'collapse';
 }
 
-export function isBlockElement(el: Element): boolean {
-  return BLOCK_TAGS.has(el.tagName.toUpperCase());
+/**
+ * `display` values whose outer type is inline (`inline-block`,
+ * `inline flow-root`, `-webkit-inline-box`) or that make no box of their own.
+ * Every other value `getComputedStyle` reports is block-level.
+ */
+const NON_BLOCK_DISPLAY = /(?:^|[\s-])inline\b|^(?:contents|none|math|ruby)\b/;
+
+/** True when a computed `display` value lays the element out as a block. */
+export function isBlockDisplay(display: string | undefined): boolean {
+  const value = display?.trim();
+  return !!value && !NON_BLOCK_DISPLAY.test(value);
+}
+
+/**
+ * Block-level by tag, or by computed `display` when there is a view. The walk
+ * runs over the live page, so computed styles are there in the browser.
+ */
+export function isBlockElement(el: Element, view: Window | null = null): boolean {
+  if (BLOCK_TAGS.has(el.tagName.toUpperCase())) return true;
+  return view != null && isBlockDisplay(view.getComputedStyle(el).display);
 }
 
 function isFootnoteMarker(el: Element, tag: string): boolean {
@@ -107,8 +129,8 @@ function isFootnoteMarker(el: Element, tag: string): boolean {
 }
 
 /** A `<code>` that holds all the text of its block is a code block, not inline code. */
-function fillsItsBlock(code: Element): boolean {
-  const block = blockElementOf(code.parentElement);
+function fillsItsBlock(code: Element, view: Window | null): boolean {
+  const block = blockElementOf(code.parentElement, view);
   if (!block) return false;
   return (block.textContent ?? '').trim() === (code.textContent ?? '').trim();
 }
@@ -120,10 +142,10 @@ function isDataTable(table: Element): boolean {
   return table.querySelector('th, caption, thead') != null || table.hasAttribute('summary');
 }
 
-/** The nearest block-level element at or above `el`. */
-export function blockElementOf(el: Element | null): Element | null {
+/** The nearest block-level element at or above `el` (see {@link isBlockElement}). */
+export function blockElementOf(el: Element | null, view: Window | null = null): Element | null {
   for (let node = el; node; node = node.parentElement) {
-    if (BLOCK_TAGS.has(node.tagName.toUpperCase())) return node;
+    if (isBlockElement(node, view)) return node;
   }
   return null;
 }

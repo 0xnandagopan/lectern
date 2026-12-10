@@ -84,7 +84,14 @@ acceptConnection(window, (port) => {
       playButton.textContent = message.state === 'playing' ? 'Pause' : 'Play';
     }
     if (message.type === 'sentence-start') status.textContent = `Sentence ${message.index + 1}`;
-    if (message.type === 'error') status.textContent = `Error: ${message.code}`;
+    if (message.type === 'error') {
+      // Chrome refuses speech until the frame itself has had a click. A seek
+      // from the page can't give it one, so the first Play has to.
+      status.textContent =
+        message.code === 'speech-error' && message.message === 'not-allowed'
+          ? 'Press Play to start'
+          : `Error: ${message.code}`;
+    }
   }, createSpeaker);
 
   port.onmessage = (event: MessageEvent) => {
@@ -94,10 +101,16 @@ acceptConnection(window, (port) => {
       case 'load':
         engine.load(message);
         playButton.disabled = stopButton.disabled = !engine.loaded;
-        status.textContent = engine.loaded ? STATUS_TEXT[engine.state] : 'Nothing to read';
+        status.textContent = engine.loaded ? STATUS_TEXT[engine.state] : 'No article text found';
         break;
       case 'play':
         engine.play();
+        break;
+      case 'seek':
+        engine.seek(message.index, message.play);
+        if (!message.play && engine.state === 'paused' && engine.index === message.index) {
+          status.textContent = `Ready at sentence ${message.index + 1}`;
+        }
         break;
       case 'pause':
         engine.pause();

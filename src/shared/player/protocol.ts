@@ -18,8 +18,13 @@ export const PROTOCOL_VERSION = 1;
 export const HELLO_TYPE = 'lectern:hello';
 export const CONNECT_TYPE = 'lectern:connect';
 
-const MAX_SENTENCES = 10_000;
-const MAX_SENTENCE_LENGTH = 10_000;
+/**
+ * Load limits. The page side splits a sentence longer than
+ * `MAX_SENTENCE_LENGTH` into pieces and stops at `MAX_SENTENCES`, so a long
+ * article never sends a load the frame would drop.
+ */
+export const MAX_SENTENCES = 50_000;
+export const MAX_SENTENCE_LENGTH = 10_000;
 const MAX_TEXT_FIELD = 2_000;
 
 export interface HelloMessage {
@@ -49,6 +54,8 @@ export type PageToFrame =
       msPerChar?: number;
     }
   | { type: 'play' }
+  /** Jump to sentence `index` and play from there, or wait there when `play` is false. */
+  | { type: 'seek'; index: number; play: boolean }
   | { type: 'pause' }
   | { type: 'stop' }
   | { type: 'probe'; name: ProbeName; arg?: string };
@@ -129,6 +136,10 @@ export function parsePageToFrame(data: unknown): PageToFrame | null {
     case 'pause':
     case 'stop':
       return { type: m.type };
+    case 'seek':
+      return isIndex(m.index) && m.index < MAX_SENTENCES && typeof m.play === 'boolean'
+        ? { type: 'seek', index: m.index, play: m.play }
+        : null;
     case 'load': {
       const { sentences, lang, driver, msPerChar } = m;
       if (!Array.isArray(sentences) || sentences.length > MAX_SENTENCES) return null;

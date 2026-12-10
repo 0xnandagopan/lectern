@@ -1,23 +1,24 @@
 /**
- * Temporary M0 helper: sentence ranges over one text node.
- *
- * The real pipeline (src/shared/text/: Readability, TextMap, segmentation)
- * replaces this at integration. Only the demo session and tests use it.
+ * Helpers that turn player positions into highlight ranges over the TextMap.
  */
+import type { TextMap } from '@/shared/text';
 
-export interface SentenceSpan {
+/**
+ * One piece of text the player speaks: a sentence, or part of a sentence
+ * longer than the protocol allows. Offsets are into `TextMap.text`.
+ */
+export interface SpokenSpan {
   /**
-   * The sentence as spoken: trimmed, with each whitespace character turned
-   * into a space. Same length as `end - start`, so offsets map one to one.
+   * `TextMap.spokenText.slice(start, end)`: the same length as the source,
+   * so a word boundary at `charIndex` is at `start + charIndex` in the page.
    */
   text: string;
-  /** Offsets into the text node's data. */
   start: number;
   end: number;
-  range: Range;
+  /** Index of the sentence in `ReadingModel.sentences`. */
+  sentenceIndex: number;
 }
 
-const MIN_DEMO_PARAGRAPH_LENGTH = 80;
 /** Longest language tag the player protocol accepts. */
 const MAX_LOCALE_LENGTH = 35;
 
@@ -42,33 +43,14 @@ export function pickLocale(...candidates: (string | null | undefined)[]): string
   return 'en';
 }
 
-export function sentenceSpansInTextNode(node: Text, lang = 'en'): SentenceSpan[] {
-  // ICU ends a sentence at every line break, and HTML source wraps lines
-  // mid-sentence. Replacing whitespace one for one keeps the offsets valid.
-  const data = node.data.replace(/\s/g, ' ');
-  const segmenter = new Intl.Segmenter(lang, { granularity: 'sentence' });
-  const spans: SentenceSpan[] = [];
-  for (const { segment, index } of segmenter.segment(data)) {
-    const lead = segment.length - segment.trimStart().length;
-    const text = segment.trim();
-    if (!text) continue;
-    const start = index + lead;
-    const end = start + text.length;
-    const range = node.ownerDocument.createRange();
-    range.setStart(node, start);
-    range.setEnd(node, end);
-    spans.push({ text, start, end, range });
-  }
-  return spans;
-}
-
 /**
- * Range for a word inside a sentence, from a Web Speech style boundary
- * (`charIndex` and `charLength` relative to the sentence text). A missing
- * length is read up to the next whitespace.
+ * Range for a word inside a span, from a Web Speech style boundary
+ * (`charIndex` and `charLength` relative to the span text). A missing length
+ * is read up to the next whitespace.
  */
 export function wordRangeIn(
-  span: SentenceSpan,
+  textMap: Pick<TextMap, 'rangeFor'>,
+  span: SpokenSpan,
   charIndex: number,
   charLength: number,
 ): Range | null {
@@ -79,27 +61,6 @@ export function wordRangeIn(
     length = match ? match[0].length : 0;
   }
   if (length <= 0) return null;
-  const node = span.range.startContainer;
   const start = span.start + charIndex;
-  const end = Math.min(start + length, span.end);
-  const range = node.ownerDocument!.createRange();
-  range.setStart(node, start);
-  range.setEnd(node, end);
-  return range;
-}
-
-/**
- * The first <p> whose first non-blank text node is long enough to hold a few
- * sentences. Good enough for the M0 demo on the fixture articles.
- */
-export function findDemoTextNode(doc: Document): Text | null {
-  for (const p of doc.querySelectorAll('article p, main p, p')) {
-    for (const child of p.childNodes) {
-      if (child.nodeType !== Node.TEXT_NODE) continue;
-      const text = child as Text;
-      if (text.data.trim().length >= MIN_DEMO_PARAGRAPH_LENGTH) return text;
-      if (text.data.trim()) break;
-    }
-  }
-  return null;
+  return textMap.rangeFor(start, Math.min(start + length, span.end));
 }

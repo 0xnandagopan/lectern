@@ -11,7 +11,9 @@ import {
   command,
   frameProbe,
   openConnected,
+  playerRect,
   sentenceRects,
+  type Rect,
   waitForAttr,
 } from './support/player';
 
@@ -22,7 +24,7 @@ const BUILDS: Record<BrowserName, string> = {
 
 const ARTICLE = 'articles/simple-article.html';
 const WHITE = '#ffffff';
-/** Timer driver pace: about a second per sentence of the demo paragraph. */
+/** Timer driver pace: about a second per sentence of the first paragraph. */
 const MS_PER_CHAR = 25;
 
 /** rgba(255, 214, 102, 0.35) over white, allowing for colour management. */
@@ -34,6 +36,13 @@ function isSentenceYellow(hex: string): boolean {
 /** The sentence rect, shrunk to the band behind the glyphs' x-height. */
 function innerBand([x = 0, y = 0, w = 0, h = 0]: number[]): number[] {
   return [x + 2, y + Math.round(h * 0.2), Math.max(1, w - 4), Math.max(1, Math.round(h * 0.6))];
+}
+
+/** Inside the viewport and clear of the player, so its pixels are the page's. */
+function visible([x = 0, y = 0, w = 0, h = 0]: number[], viewportHeight: number, player: Rect): boolean {
+  const [px, py, pw, ph] = player;
+  const overlapsPlayer = x < px + pw && x + w > px && y < py + ph && y + h > py;
+  return w > 0 && y >= 0 && y + h <= viewportHeight && !overlapsPlayer;
 }
 
 describe.each(Object.keys(BUILDS) as BrowserName[])('%s player frame', (browserName) => {
@@ -61,11 +70,12 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s player frame', (browserN
     return page;
   }
 
-  it('mounts the frame, completes the handshake and loads the paragraph', async () => {
+  it('mounts the frame, completes the handshake and loads the article', async () => {
     const page = await connectedPage();
 
     expect(await attr(page, ATTR.highlightCss)).toBe('scripting');
-    expect(await attr(page, ATTR.sentenceCount)).toBe('3');
+    // Every sentence the text pipeline finds (text-pipeline.e2e.test.ts).
+    expect(await attr(page, ATTR.sentenceCount)).toBe('13');
     expect(await attr(page, ATTR.state)).toBe('idle');
     // A round trip over the port: the frame measures its own buttons.
     const layout = await frameProbe(page, 'layout');
@@ -82,7 +92,7 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s player frame', (browserN
     expect(JSON.parse(view)).toEqual({ host: true, shadowRoot: null, iframes: 0 });
   });
 
-  it('moves the sentence highlight across the paragraph, then clears it', async () => {
+  it('moves the sentence highlight across the first sentences, then clears it', async () => {
     const page = await connectedPage();
     await command(page, { cmd: 'load', driver: 'timer', msPerChar: MS_PER_CHAR });
     await command(page, { cmd: 'word-highlight', on: true });
@@ -107,6 +117,7 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s player frame', (browserN
       await page.screenshot(shot);
       const image = await readPng(shot);
       const rects = await sentenceRects(page);
+      const player = await playerRect(page);
       const colors = rects.map((rect) => dominantColor(image, innerBand(rect)));
       seen[`paused on sentence ${index}`] = colors;
       // What the page's own world sees in the shared highlight registry.
@@ -114,6 +125,8 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s player frame', (browserN
 
       expect(await attr(page, ATTR.sentence)).toBe(String(index));
       colors.forEach((color, i) => {
+        // Sentences below the fold or behind the player can't be checked.
+        if (!visible(rects[i]!, image.height, player)) return;
         if (i === index) expect(isSentenceYellow(color), `sentence ${i} is ${color}`).toBe(true);
         else expect(color, `sentence ${i} should not be highlighted`).toBe(WHITE);
       });
@@ -122,13 +135,15 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s player frame', (browserN
       await waitForAttr(page, ATTR.state, 'playing');
     }
 
-    await waitForAttr(page, ATTR.state, 'ended');
+    // The whole article is about 700 characters, 18 s at this pace.
+    await waitForAttr(page, ATTR.state, 'ended', 40_000);
     expect(await attr(page, ATTR.sentence)).toBeNull();
     const shot = await artifactPath(`${browserName}-highlight-cleared.png`);
     await page.screenshot(shot);
     const image = await readPng(shot);
+    const player = await playerRect(page);
     for (const rect of await sentenceRects(page)) {
-      expect(dominantColor(image, innerBand(rect))).toBe(WHITE);
+      if (visible(rect, image.height, player)) expect(dominantColor(image, innerBand(rect))).toBe(WHITE);
     }
     findings.highlightColours = seen;
     findings.mainWorldRegistry = registry;

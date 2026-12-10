@@ -13,6 +13,10 @@ const NOT_READ: Record<string, string[]> = {
   'technical-post': [
     'Guides', 'Copy', 'function debounce', 'search.flush', 'Address lookup', 'Was this page helpful',
   ],
+  'newsletter-one-line-paragraphs': [
+    'The Rain Gauge', 'Archive', 'grey box', 'The gauge on the fence post', 'Page one of the green',
+    'Rainfall by week', 'Related:', 'coat hanger', 'Subscribe to get', 'Type your email',
+  ],
   'news-ja': ['トップ', '広告', '初月無料', '記者', '関連記事', '駅前再開発', '無断転載', 'えほん'],
 };
 
@@ -61,5 +65,24 @@ describe('caption option on a fixture', () => {
 
     expect(textMap.text).toContain('Address lookup');
     expect(textMap.text).not.toContain('function debounce');
+  });
+});
+
+describe('newsletter post with one sentence per paragraph', () => {
+  it('reads every paragraph, including the short one after each figure', () => {
+    loadFixture('newsletter-one-line-paragraphs');
+    const { sentences } = buildReadingModel(document);
+    const read = new Set(sentences.map((s) => squash(s.text)));
+    const paragraphs = [...document.querySelectorAll('.body.markup > p')].map((p) => squash(p.textContent ?? ''));
+
+    expect(paragraphs).toHaveLength(18);
+    expect(paragraphs.filter((p) => !read.has(p))).toEqual([]);
+    for (const figure of document.querySelectorAll('.captioned-image-container')) {
+      const after = squash(figure.nextElementSibling?.textContent ?? '');
+      expect(read.has(after), after).toBe(true);
+    }
+    // The CSS-block lines stay two sentences (issue #6).
+    expect(read.has('Same spot every day')).toBe(true);
+    expect(read.has('Same time every morning')).toBe(true);
   });
 });
