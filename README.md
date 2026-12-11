@@ -12,6 +12,10 @@ Open Lectern's settings: the ⚙ button in the player, or the extension's Option
 
 The key lives only in the extension's `storage.local`. Builds never read `.env` files or environment variables for keys, so putting a key in `.env` does nothing.
 
+## Use the built-in voice (offline)
+
+With no key, you can still get a natural voice. In settings, find **Built-in voice (offline)**, tick the box to accept the model's licence, and press **Download** (73 MB, once, from huggingface.co). Then choose it and **Save**. Lectern runs the model on your computer, so the article text never leaves it. It reads English, Spanish, French, Portuguese and Korean. **Delete downloaded voice** removes it. [references/local-voice.md](references/local-voice.md) explains the choice of model.
+
 ## Develop
 
 You need Node 22.12 or later. Firefox builds target Firefox 140 or later.

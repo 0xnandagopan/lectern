@@ -22,6 +22,10 @@ import { SUPPORTED_SPEEDS, nearestSpeed, unsupportedReason, type SpeedSource } f
 import { MAX_GROUP_CHARS } from '@/shared/player/synthesis-groups';
 import { NO_KEY_NOTICE, SwitchableSpeaker, chooseVoice, voiceLabel, type VoiceChoice } from '@/shared/player/voice-choice';
 import { createExtensionElevenLabsProvider } from '@/shared/providers/elevenlabs/extension-provider';
+import type { LocalVoiceClient } from '@/shared/providers/local/client';
+import { createExtensionLocalClient, localArea } from '@/shared/providers/local/extension-local';
+import { getInstallRecord } from '@/shared/providers/local/model-store';
+import { createLocalProvider } from '@/shared/providers/local/provider';
 import { openOptions } from '@/shared/settings/open-options';
 import { DEFAULT_SETTINGS, formatSpeed, redactSecret, type Settings, type Speed } from '@/shared/settings/settings';
 import { getApiKey, hasApiKey, loadSettings, saveSettings, watchSettings } from '@/shared/settings/store';
@@ -57,6 +61,8 @@ const STATUS_TEXT: Record<PlayerState, string> = {
 // when a request needs it, and only to send it to ElevenLabs.
 let settings: Settings = DEFAULT_SETTINGS;
 let hasKey = false;
+/** The built-in voice's model is downloaded. */
+let localInstalled = false;
 let settingsChanged = false;
 /** A key was saved or removed since the speaker was built. */
 let keysChanged = false;
@@ -65,7 +71,11 @@ let lastKey: string | null = null;
 
 async function refreshSettings(): Promise<void> {
   settingsChanged = false;
-  [settings, hasKey] = await Promise.all([loadSettings(), hasApiKey('elevenlabs')]);
+  [settings, hasKey, localInstalled] = await Promise.all([
+    loadSettings(),
+    hasApiKey('elevenlabs'),
+    getInstallRecord(localArea()).then((record) => record !== null),
+  ]);
 }
 const settingsReady = refreshSettings().catch((error: unknown) => {
   console.warn('Lectern: could not read settings, using defaults', error);
@@ -85,8 +95,38 @@ let trustedFrame = false;
 
 const elevenLabs = createExtensionElevenLabsProvider(async () => (lastKey = await getApiKey('elevenlabs')));
 
-/** e2e builds only: the newest ElevenLabs audio elements, for the `playback` probe. */
+/** e2e builds only: the newest provider audio elements, for the `playback` probe. */
 const recentAudios: HTMLAudioElement[] = [];
+
+/**
+ * The built-in voice's worker, started when a speaker needs it. It holds the
+ * model in memory (about 0.7 GB), so it stops when the frame stops using
+ * the built-in voice.
+ */
+let localClient: LocalVoiceClient | null = null;
+/** The worker is still loading the model; Play waits for it. */
+let localLoading = false;
+function useLocalClient(): LocalVoiceClient {
+  if (!localClient) {
+    const client = createExtensionLocalClient();
+    localClient = client;
+    localLoading = true;
+    // Load the model now, so the first Play doesn't wait for it. A failure
+    // shows up again, with its message, on the first sentence.
+    client
+      .warmUp()
+      .catch(() => {})
+      .finally(() => {
+        if (localClient === client) localLoading = false;
+      });
+  }
+  return localClient;
+}
+function stopLocalClient(): void {
+  localClient?.dispose();
+  localClient = null;
+  localLoading = false;
+}
 
 function setStatus(text: string): void {
   status.textContent = text;
@@ -213,6 +253,17 @@ let useBrowserVoice = false;
 /** The voice settings the current speaker was built from. */
 let builtVoice = '';
 
+/** Audio for provider speech. Speed comes from `playbackRate`, keeping the pitch. */
+function createAudio(): HTMLAudioElement {
+  const audio = new Audio();
+  audio.preservesPitch = true;
+  if (import.meta.env.MODE === 'e2e') {
+    recentAudios.push(audio);
+    if (recentAudios.length > 8) recentAudios.shift();
+  }
+  return audio;
+}
+
 function innerSpeaker(options: LoadOptions): { speaker: SentenceSpeaker | null; choice: VoiceChoice | null } {
   builtVoice = voiceSignature();
   if (options.driver === 'timer') {
@@ -227,7 +278,24 @@ function innerSpeaker(options: LoadOptions): { speaker: SentenceSpeaker | null; 
   }
   const choice: VoiceChoice = useBrowserVoice
     ? { kind: 'webspeech', voiceURI: settings.webspeech.voiceURI }
-    : chooseVoice(settings, hasKey, trustedFrame);
+    : chooseVoice(settings, hasKey, trustedFrame, { installed: localInstalled, lang: options.lang });
+  if (choice.kind !== 'local') stopLocalClient();
+  if (choice.kind === 'local') {
+    const provider = createLocalProvider({ client: useLocalClient(), lang: options.lang });
+    const maxChars = provider.capabilities.maxCharsPerRequest;
+    const pieces = splitSentences(options.sentences, maxChars);
+    const groups = new GroupSpeaker({
+      sentences: pieces.map((piece) => piece.text),
+      synthesize: providerSynthesizer(provider, choice),
+      createAudio,
+      // One sentence per request: the model gives no timings, so each
+      // sentence's audio is its own, and the highlight moves exactly.
+      maxChars: 0,
+      rate: speedFor('local'),
+      lookahead: 2,
+    });
+    return { speaker: new PieceSpeaker(pieces, groups), choice };
+  }
   if (choice.kind === 'elevenlabs') {
     const maxChars = Math.min(MAX_GROUP_CHARS, elevenLabs.capabilities.maxCharsPerRequest);
     // A sentence longer than one request is read in pieces.
@@ -235,15 +303,7 @@ function innerSpeaker(options: LoadOptions): { speaker: SentenceSpeaker | null; 
     const groups = new GroupSpeaker({
       sentences: pieces.map((piece) => piece.text),
       synthesize: providerSynthesizer(elevenLabs, choice),
-      createAudio: () => {
-        const audio = new Audio();
-        audio.preservesPitch = true;
-        if (import.meta.env.MODE === 'e2e') {
-          recentAudios.push(audio);
-          if (recentAudios.length > 8) recentAudios.shift();
-        }
-        return audio;
-      },
+      createAudio,
       maxChars,
       rate: speedFor('elevenlabs'),
     });
@@ -262,8 +322,8 @@ function innerSpeaker(options: LoadOptions): { speaker: SentenceSpeaker | null; 
 
 /** What the voice choice changes depend on. A speed change alone keeps the speaker. */
 function voiceSignature(): string {
-  const { provider, elevenlabs, webspeech } = settings;
-  return JSON.stringify([provider, elevenlabs, webspeech, hasKey]);
+  const { provider, elevenlabs, webspeech, local } = settings;
+  return JSON.stringify([provider, elevenlabs, webspeech, local, hasKey, localInstalled]);
 }
 
 /** Play/Pause label, with the voice in its tooltip. */
@@ -372,7 +432,8 @@ acceptConnection(window, (port) => {
     send({ type: 'error', code, message: text });
     engine.pause();
     // A blocked autoplay only needs the Play click; the voice is fine.
-    showMessage(text, code !== 'audio-blocked' && providerLabel.dataset.provider === 'elevenlabs');
+    const provider = providerLabel.dataset.provider;
+    showMessage(text, code !== 'audio-blocked' && (provider === 'elevenlabs' || provider === 'local'));
   };
 
   const createSpeaker = (options: LoadOptions): SentenceSpeaker | null => {
@@ -391,6 +452,10 @@ acceptConnection(window, (port) => {
     if (message.type === 'state') {
       // The error event just before this state change set a more useful text.
       if (message.state !== 'error') setStatus(STATUS_TEXT[message.state]);
+      // The bar shows Pause while the first sentence is made; say why it is quiet.
+      if (message.state === 'playing' && localLoading && providerLabel.dataset.provider === 'local') {
+        setStatus('Loading the built-in voice…');
+      }
       showPlayState(message.state);
       if (message.state === 'playing') showMessage(null);
     }
@@ -505,20 +570,24 @@ acceptConnection(window, (port) => {
     enqueue(() => handle(message));
   };
 
-  // Turning ElevenLabs off (or removing the key or its permission) stops
-  // requests at once. Other changes wait for the next Play.
+  // Turning ElevenLabs or the built-in voice off (or removing the key, its
+  // permission or the downloaded model) stops it at once. Other changes
+  // wait for the next Play.
   onSettingsChanged = () =>
     enqueue(async () => {
-      if (providerLabel.dataset.provider !== 'elevenlabs') return;
+      const current = providerLabel.dataset.provider;
+      if (current !== 'elevenlabs' && current !== 'local') return;
       await refreshSettings();
-      if (chooseVoice(settings, hasKey, trustedFrame).kind === 'elevenlabs') {
+      const lang = lastLoad?.lang ?? '';
+      if (chooseVoice(settings, hasKey, trustedFrame, { installed: localInstalled, lang }).kind === current) {
         settingsChanged = true;
         return;
       }
       const wasPlaying = engine.state === 'playing';
       if (wasPlaying) engine.pause();
       rebuildSpeaker();
-      if (wasPlaying) showMessage('ElevenLabs is off now. Press Play to go on with the browser voice.');
+      const name = current === 'elevenlabs' ? 'ElevenLabs' : 'The built-in voice';
+      if (wasPlaying) showMessage(`${name} is off now. Press Play to go on with the browser voice.`);
     });
 
   playButton.addEventListener('click', () => enqueue(toggle));

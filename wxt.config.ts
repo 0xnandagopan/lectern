@@ -34,6 +34,8 @@ export default defineConfig({
   // Explicit imports keep every dependency visible to tsc and to readers.
   imports: false,
   manifestVersion: 3,
+  // The built-in voice's worker imports ONNX Runtime as an ES module.
+  vite: () => ({ worker: { format: 'es' } }),
   manifest: ({ browser, mode }) => {
     const manifest: UserManifest = {
       name: 'Lectern',
@@ -44,6 +46,12 @@ export default defineConfig({
       // (architecture.md §8). The player frame calls the provider API.
       optional_host_permissions: ['https://api.elevenlabs.io/*'],
       action: { default_title: 'Read this page with Lectern' },
+      // The built-in voice runs ONNX Runtime's WebAssembly build, bundled
+      // with the extension. MV3 pages need 'wasm-unsafe-eval' to compile it:
+      // Chrome's default policy has it, Firefox's doesn't.
+      content_security_policy: {
+        extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+      },
       web_accessible_resources: [
         {
           resources: ['player.html'],

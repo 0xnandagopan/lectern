@@ -3,7 +3,7 @@
  * still drives it sentence by sentence.
  *
  * - Requests cover groups of consecutive sentences (synthesis-groups.ts).
- *   While one group plays, the next one is fetched.
+ *   While one group plays, the next one is fetched (`lookahead` groups).
  * - Each group's audio is read in full into a Blob and played through its
  *   own `HTMLAudioElement` from an object URL. Word timings only arrive when
  *   the stream ends, so streaming the audio through MediaSource would start
@@ -76,11 +76,18 @@ export interface GroupSpeakerOptions {
   cacheSize?: number;
   /** Playback rate of every group's audio. */
   rate?: number;
+  /**
+   * Groups fetched ahead of the one playing. One suits ElevenLabs, whose
+   * groups grow. The built-in voice makes one sentence per request on this
+   * computer, so a short sentence before a long one needs two.
+   */
+  lookahead?: number;
 }
 
 const DEFAULT_TICK_MS = 40;
 const DEFAULT_RETRY_DELAYS_MS = [800, 2_400];
 const DEFAULT_CACHE_SIZE = 3;
+const DEFAULT_LOOKAHEAD = 1;
 /** Timer and `currentTime` granularity. */
 const EPSILON_S = 0.01;
 
@@ -151,6 +158,7 @@ export class GroupSpeaker implements SentenceSpeaker {
       tickMs: DEFAULT_TICK_MS,
       retryDelaysMs: DEFAULT_RETRY_DELAYS_MS,
       cacheSize: DEFAULT_CACHE_SIZE,
+      lookahead: DEFAULT_LOOKAHEAD,
       rate: 1,
       ...options,
     };
@@ -263,12 +271,17 @@ export class GroupSpeaker implements SentenceSpeaker {
     return null;
   }
 
-  /** Fetches the group after `entry`, unless one already covers that sentence. */
+  /** Fetches the `lookahead` groups after `entry`, skipping any already cached or in flight. */
   #prefetchAfter(entry: Entry): void {
-    const start = entry.group.end;
-    if (start >= this.#o.sentences.length || this.#entryContaining(start)) return;
-    const step = entry.step + 1;
-    this.#request(start, groupEnd(this.#o.sentences, start, groupBudget(step, this.#o.maxChars)), step);
+    let previous = entry;
+    for (let i = 0; i < this.#o.lookahead; i++) {
+      const start = previous.group.end;
+      if (start >= this.#o.sentences.length) return;
+      const step = previous.step + 1;
+      previous =
+        this.#entryContaining(start) ??
+        this.#request(start, groupEnd(this.#o.sentences, start, groupBudget(step, this.#o.maxChars)), step);
+    }
   }
 
   #request(start: number, wantedEnd: number, step: number): Entry {
@@ -335,11 +348,16 @@ export class GroupSpeaker implements SentenceSpeaker {
     }
   }
 
-  /** Keeps the current and next group, plus a few recent fetched ones; frees the rest. */
+  /** Keeps the current group and the `lookahead` after it, plus a few recent fetched ones; frees the rest. */
   #prune(current: Entry): void {
-    const next = current.group.end;
     const keep = new Set<Entry>([current]);
-    for (const entry of this.#entries.values()) if (this.#contains(entry, next)) keep.add(entry);
+    let cursor = current;
+    for (let i = 0; i < this.#o.lookahead; i++) {
+      const next = [...this.#entries.values()].find((entry) => this.#contains(entry, cursor.group.end));
+      if (!next) break;
+      keep.add(next);
+      cursor = next;
+    }
     const others = [...this.#entries.values()]
       .filter((e) => !keep.has(e) && e.status === 'ready')
       .sort((a, b) => b.lastUsed - a.lastUsed)

@@ -13,6 +13,7 @@
  * above is the only guard.
  */
 import { browser } from 'wxt/browser';
+import { LOCAL_VOICE_KEY } from '../providers/local/model-store';
 import {
   DEFAULT_SETTINGS,
   normalizeApiKey,
@@ -97,18 +98,25 @@ export async function removeApiKey(provider: KeyedProviderId, area: LocalArea = 
 export interface SettingsChange {
   settings: boolean;
   keys: boolean;
+  /** The built-in voice was downloaded or deleted. */
+  localVoice: boolean;
 }
 
 /**
- * Calls `onChange` when settings or keys change in `storage.local`. It says
- * which changed and passes no values, so a key never reaches the listener.
- * Returns a function that stops watching.
+ * Calls `onChange` when settings, keys or the built-in voice's install
+ * record change in `storage.local`. It says which changed and passes no
+ * values, so a key never reaches the listener. Returns a function that
+ * stops watching.
  */
 export function watchSettings(onChange: (change: SettingsChange) => void): () => void {
   const listener = (changes: Record<string, unknown>, areaName: string) => {
     if (areaName !== 'local') return;
-    const change = { settings: SETTINGS_KEY in changes || SPEED_KEY in changes, keys: API_KEYS_KEY in changes };
-    if (change.settings || change.keys) onChange(change);
+    const change = {
+      settings: SETTINGS_KEY in changes || SPEED_KEY in changes,
+      keys: API_KEYS_KEY in changes,
+      localVoice: LOCAL_VOICE_KEY in changes,
+    };
+    if (change.settings || change.keys || change.localVoice) onChange(change);
   };
   browser.storage.onChanged.addListener(listener);
   return () => browser.storage.onChanged.removeListener(listener);

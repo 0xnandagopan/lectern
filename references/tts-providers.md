@@ -96,6 +96,8 @@ Where a usage API exists (ElevenLabs `user/subscription` today), the player show
 
 Every provider is wrapped in the same interface so the player and sync engine are provider-agnostic. The code lives in `src/shared/providers/types.ts`; keep the two in sync.
 
+The built-in voice ([local-voice.md](local-voice.md)) runs a model in a worker, so it has no host permission and returns WAV with `timings: null`. Which reading speeds each voice can play is not a capability: `SUPPORTED_SPEEDS` in `src/shared/player/speeds.ts` is the one list, and it records how each speed was checked.
+
 M0 spike additions, marked `// M0` below: ElevenLabs models differ in cost (Flash and Turbo bill half), request limit (5,000 to 100,000 chars), speed support (none on v4) and tag support (v3 and v4 only), so the model is a user choice: `TTSModel`, `listModels?()` and `SynthesisRequest.modelId`. `StyleCatalog.appliesToModels` says which models honour the styles. `RateEntry` was named but not defined.
 
 ```ts

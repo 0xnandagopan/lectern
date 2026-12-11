@@ -1,6 +1,13 @@
 import { browser } from 'wxt/browser';
 import { mountOptionsPage } from '@/shared/options/options-page';
 import { createExtensionElevenLabsProvider } from '@/shared/providers/elevenlabs/extension-provider';
+import {
+  createExtensionLocalClient,
+  localArea,
+  localFileStore,
+  resolveVariant,
+} from '@/shared/providers/local/extension-local';
+import { LOCAL_VOICE_KEY, deleteModel, downloadModel, getInstallRecord } from '@/shared/providers/local/model-store';
 import { ELEVENLABS_ORIGINS, requestElevenLabsPermission } from '@/shared/settings/provider-permission';
 import { getApiKey, loadSettings, removeApiKey, saveSettings, setApiKey } from '@/shared/settings/store';
 
@@ -18,6 +25,23 @@ const page = mountOptionsPage(document, {
   createAudio: () => new Audio(),
   createObjectURL: (blob) => URL.createObjectURL(blob),
   revokeObjectURL: (url) => URL.revokeObjectURL(url),
+  local: {
+    getInstallRecord: () => getInstallRecord(localArea()),
+    download: async (id, { signal, onProgress }) =>
+      downloadModel(await resolveVariant(id), {
+        fetch: (url, init) => fetch(url, { ...init, credentials: 'omit', cache: 'no-store' }),
+        store: localFileStore(),
+        area: localArea(),
+        signal,
+        onProgress,
+      }),
+    deleteModel: () => deleteModel({ store: localFileStore(), area: localArea() }),
+    createClient: createExtensionLocalClient,
+    watchInstall: (onChange) =>
+      browser.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && LOCAL_VOICE_KEY in changes) onChange();
+      }),
+  },
 });
 
 page.ready.then(

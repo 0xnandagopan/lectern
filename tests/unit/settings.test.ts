@@ -42,6 +42,7 @@ describe('parseSettings', () => {
       provider: 'elevenlabs',
       elevenlabs: { voiceId: 'abc/../x', modelId: 'eleven_flash_v2_5' },
       webspeech: { voiceURI: 42 },
+      local: { voiceId: 'Z9' },
       extra: 'ignored',
     });
     expect(parsed).toEqual({
@@ -50,6 +51,14 @@ describe('parseSettings', () => {
       elevenlabs: { voiceId: DEFAULT_ELEVENLABS_VOICE_ID, modelId: 'eleven_flash_v2_5' },
       webspeech: { voiceURI: null },
       speed: 1,
+      local: { voiceId: 'F1' },
+    });
+  });
+
+  it('keeps the built-in voice as a provider and one of its voices', () => {
+    expect(parseSettings({ provider: 'local', local: { voiceId: 'M3' } })).toMatchObject({
+      provider: 'local',
+      local: { voiceId: 'M3' },
     });
   });
 
@@ -117,6 +126,7 @@ describe('settings store', () => {
       elevenlabs: { voiceId: 'v1', modelId: 'm1' },
       webspeech: { voiceURI: 'urn:x' },
       speed: 1.5,
+      local: { voiceId: 'F1' },
     });
     // An invalid speed falls back to 1x, like any invalid field.
     await saveSettings({ speed: 3 as never });
@@ -169,12 +179,14 @@ describe('settings store', () => {
     await saveSettings(DEFAULT_SETTINGS);
     await saveSettings({ speed: 1.5 });
     await browser.storage.local.set({ unrelated: 1 });
+    await browser.storage.local.set({ localVoice: { variant: 'compact' } });
     stop();
     await saveSettings(DEFAULT_SETTINGS);
     expect(onChange.mock.calls).toEqual([
-      [{ settings: false, keys: true }],
-      [{ settings: true, keys: false }],
-      [{ settings: true, keys: false }],
+      [{ settings: false, keys: true, localVoice: false }],
+      [{ settings: true, keys: false, localVoice: false }],
+      [{ settings: true, keys: false, localVoice: false }],
+      [{ settings: false, keys: false, localVoice: true }],
     ]);
     expect(JSON.stringify(onChange.mock.calls)).not.toContain(FAKE_KEY);
   });

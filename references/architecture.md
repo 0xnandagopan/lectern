@@ -158,6 +158,7 @@ The player frame owns the clock. It does a binary search on `audio.currentTime` 
 | API keys | `storage.local` (never `storage.sync`) | `{ provider: key }`. Read only by the player frame / options page. On Chrome the background calls `storage.local.setAccessLevel('TRUSTED_CONTEXTS')`, so content scripts can't read storage at all. Firefox has no such call, so there the guarantee is that no content-script code path reads the key. A player frame uses the key only after the background confirms that Lectern's content script created it (`frame-trust.ts`), because a page can load its own copy of `player.html` |
 | Resume points | `storage.local` | `{ [sha256(canonicalUrl)]: { textHash, sentenceIdx, updatedAt } }`. Ignored if `textHash` no longer matches |
 | Usage stats *(post-v1)* | `storage.local` | `{ [yyyy-mm]: { [provider]: chars } }` |
+| Built-in voice model | IndexedDB `lectern-local-voice` (extension origin), key `<variant>/<file>`; install record in `storage.local` key `localVoice` | Downloaded by the options page only after the user agrees. Every file must match its pinned size and SHA-256. The record is written last, so an install is all or nothing, and its change event tells open player frames. See [local-voice.md](local-voice.md) |
 | Audio cache | IndexedDB (extension origin) | Key `sha256(provider · model · voice · styleSelection · chunkText)` → `{ blob, mime, timeline }`. **200 MB LRU, 30-day expiry** (decided). May need `unlimitedStorage` |
 | Rate table *(post-v1)* | Layered: bundled `rates.json` → remote Lectern `rates.json` → official pricing APIs (Azure/Google Cloud, later) → user overrides | Each entry is `{ provider, model, unit, price, currency, source, asOf }`. **Refresh prices** re-fetches the remote and official layers. See [tts-providers.md §5](tts-providers.md#5-pricing-sources-and-refresh) |
 | Usage snapshot *(post-v1)* | `storage.local` | Latest result of `provider.getUsage()` (e.g. ElevenLabs `user/subscription`), shown in the player and options |
@@ -196,6 +197,7 @@ The player frame is 185×80 px, 32 px from the right and 24 px from the bottom. 
 - The remote `rates.json` is **data only**. It's validated against a JSON schema and never executed, which keeps it within MV3's no-remote-code rule.
 - `use_dynamic_url` (Chrome) reduces fingerprinting of the extension through its web-accessible resource. Firefox already uses per-install UUID URLs.
 - Possibly `unlimitedStorage` for the cache, decided in v1.x.
+- The built-in voice needs no host permission: Hugging Face sends CORS headers, and only the options page fetches the model. Running the model needs `content_security_policy.extension_pages` = `script-src 'self' 'wasm-unsafe-eval'; object-src 'self';`, because Firefox's MV3 default blocks WebAssembly. ONNX Runtime and its WASM are bundled; the model files are data. The player frame runs the model in a module worker it owns, on one thread, since a frame inside a web page is never cross-origin isolated.
 
 ## 9. Browser differences to handle
 

@@ -1,0 +1,1 @@
+{"ae": {"sample_rate": 44100, "base_chunk_size": 512}, "ttl": {"latent_dim": 24, "chunk_compress_factor": 6}}

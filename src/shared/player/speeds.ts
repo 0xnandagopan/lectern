@@ -7,7 +7,7 @@
 import { SPEEDS, formatSpeed, type Speed } from '../settings/settings';
 
 /** What reads: the voice choice's kind, or the silent timer driver. */
-export type SpeedSource = 'timer' | 'webspeech' | 'elevenlabs';
+export type SpeedSource = 'timer' | 'webspeech' | 'elevenlabs' | 'local';
 
 /**
  * - `elevenlabs`: played through `HTMLAudioElement.playbackRate` with
@@ -22,18 +22,27 @@ export type SpeedSource = 'timer' | 'webspeech' | 'elevenlabs';
  *   Firefox on Linux clamps to 0.5–2.5 (SpeechDispatcherService.cpp, bug
  *   1254738). 0.25x would quietly play at 0.33x or 0.5x, so it is left out.
  *   2x is inside both ranges.
+ * - `local`: the built-in voice plays WAV through the same audio element
+ *   path as ElevenLabs. Measured with real Supertonic speech
+ *   (references/local-voice.md): both browsers' media clocks ran within 1%
+ *   of every rate, and Whisper still heard every word at every rate in
+ *   Chromium's recorded output. Supertonic's own pace setting garbled the
+ *   words at 0.25x, 0.5x and 2x, and would mean making the audio again on
+ *   each change, so it isn't used.
  * - `timer`: the silent test driver paces any rate.
  */
 export const SUPPORTED_SPEEDS: Record<SpeedSource, readonly Speed[]> = {
   timer: SPEEDS,
   webspeech: [0.5, 1, 1.25, 1.5, 2],
   elevenlabs: SPEEDS,
+  local: SPEEDS,
 };
 
 const VOICE_NAMES: Record<SpeedSource, string> = {
   timer: 'this player',
   webspeech: 'the browser voice',
   elevenlabs: 'ElevenLabs',
+  local: 'the built-in voice',
 };
 
 /** The supported speed closest to `speed`; on a tie, the slower one. */

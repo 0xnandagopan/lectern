@@ -169,6 +169,25 @@
       a {
         color: var(--accent);
       }
+      progress {
+        width: 100%;
+        margin-top: 12px;
+      }
+      progress[hidden] {
+        display: none;
+      }
+      .badge {
+        margin-left: 6px;
+        padding: 1px 8px;
+        border-radius: 10px;
+        background: var(--accent);
+        color: var(--accent-fg);
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .badge[hidden] {
+        display: none;
+      }
     </style>
   </head>
   <body>
@@ -186,6 +205,13 @@
               <span>
                 <strong>Browser voice</strong>
                 <small>Free and built into your browser. The text stays on this computer, unless your system voice is an online one.</small>
+              </span>
+            </label>
+            <label class="choice">
+              <input type="radio" name="provider" value="local" />
+              <span>
+                <strong>Built-in voice (offline) <span id="local-recommended" class="badge" hidden>Recommended</span></strong>
+                <small>Free. A neural voice that runs inside Lectern after a one-time 73 MB download. The text never leaves this computer.</small>
               </span>
             </label>
             <label class="choice">
@@ -229,9 +255,42 @@
           <p id="catalog-status" role="status"></p>
         </section>
 
+        <section aria-labelledby="local-heading">
+          <h2 id="local-heading">Built-in voice (offline)</h2>
+          <p class="hint">
+            Supertonic 2, a small open speech model by Supertone Inc. Lectern downloads it once from huggingface.co, keeps it
+            in this browser, and runs it on this computer. While it reads, nothing is sent anywhere. It reads English,
+            Spanish, French, Portuguese and Korean; other pages use the browser voice.
+          </p>
+          <p id="local-state" class="hint">Not downloaded.</p>
+          <label class="field" for="local-variant">Model</label>
+          <select id="local-variant"></select>
+          <p id="local-source" class="hint"></p>
+          <label class="choice">
+            <input type="checkbox" id="local-accept" />
+            <span>
+              I accept the model's
+              <a id="local-licence" href="#" target="_blank" rel="noopener noreferrer">OpenRAIL-M licence</a>,
+              including its use restrictions: no unlawful use, harassment, or impersonating people without consent.
+            </span>
+          </label>
+          <div class="row">
+            <button type="button" id="local-download" disabled>Download</button>
+            <button type="button" id="local-cancel" hidden>Cancel</button>
+          </div>
+          <progress id="local-progress" max="1" value="0" hidden aria-label="Download progress"></progress>
+          <label class="field" for="local-voice">Voice</label>
+          <select id="local-voice"></select>
+          <div class="row" style="margin-top: 12px">
+            <button type="button" id="test-local" disabled>Test voice</button>
+            <button type="button" id="local-delete" disabled>Delete downloaded voice</button>
+          </div>
+          <p id="local-status" role="status"></p>
+        </section>
+
         <section aria-labelledby="webspeech-heading">
           <h2 id="webspeech-heading">Browser voice</h2>
-          <p class="hint">Used when ElevenLabs is off, has no key, or fails.</p>
+          <p class="hint">Used when the other voices are off, not set up, or fail.</p>
           <label class="field" for="webspeech-voice">Voice</label>
           <select id="webspeech-voice"></select>
           <div class="row" style="margin-top: 12px">

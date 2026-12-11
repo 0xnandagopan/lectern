@@ -34,6 +34,7 @@
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "5.3.1",
-    "@mozilla/readability": "0.6.0"
+    "@mozilla/readability": "0.6.0",
+    "onnxruntime-web": "1.31.1"
   }
 }

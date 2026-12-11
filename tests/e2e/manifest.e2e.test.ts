@@ -34,12 +34,13 @@ describe.each(Object.entries(PRODUCTION_BUILDS))('%s production manifest', (brow
     expect(manifest.options_ui).toEqual({ page: 'options.html', open_in_tab: true });
   });
 
-  it('bundles no API key and no e2e-only ElevenLabs redirect', async () => {
+  it('bundles no API key and no e2e-only redirect', async () => {
     for (const [file, code] of await bundleFiles(dir)) {
       // ElevenLabs keys are `sk_` and 48 hex digits. Keys come from storage only.
       expect(code, file).not.toMatch(/sk_[0-9a-f]{32,}/);
       expect(code, file).not.toContain('ELEVENLABS_API_KEY');
       expect(code, file).not.toContain('e2eElevenLabsBase');
+      expect(code, file).not.toContain('e2eLocalVoiceVariant');
     }
   });
 

@@ -436,7 +436,7 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s settings and providers',
       ),
     );
     findings.optionsPage = result;
-    expect(result.radios).toBe(2);
+    expect(result.radios).toBe(3);
     expect(result.refused).toMatch(/needs your permission to contact api\.elevenlabs\.io.*Settings were not saved\./);
     expect(result.saved).toMatch(/^Saved\./);
     expect(result.keyState).toBe('A key is saved in this browser.');

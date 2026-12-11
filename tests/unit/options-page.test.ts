@@ -3,6 +3,8 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SAMPLE_TEXT, mountOptionsPage, type OptionsDeps } from '@/shared/options/options-page';
 import { createElevenLabsProvider } from '@/shared/providers/elevenlabs/adapter';
+import type { LocalVoiceDeps } from '@/shared/options/local-voice-section';
+import { DownloadError, type DownloadProgress, type InstallRecord } from '@/shared/providers/local/model-store';
 import type { FetchLike } from '@/shared/providers/elevenlabs/api';
 import { DEFAULT_SETTINGS, type Settings, type SettingsChanges } from '@/shared/settings/settings';
 
@@ -41,9 +43,61 @@ interface Fixture {
   audio: { src: string; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn> };
   speech: { speak: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> };
   api: ReturnType<typeof fakeApi>;
+  local: ReturnType<typeof fakeLocal>;
 }
 
-function makeDeps(options: { settings?: Settings; key?: string | null; granted?: boolean; api?: ReturnType<typeof fakeApi> } = {}): Fixture {
+/** The built-in voice with a download the test finishes, fails or lets the user cancel. */
+function fakeLocal(installed: InstallRecord | null = null) {
+  const state = {
+    record: installed,
+    /** What the page's `watchInstall` registered; tests call it as another tab would. */
+    installChanged: null as null | (() => void),
+    download: null as null | {
+      variant: string;
+      signal: AbortSignal;
+      onProgress(p: DownloadProgress): void;
+      finish(): void;
+      fail(error: Error): void;
+    },
+  };
+  const client = {
+    synthesize: vi.fn(async () => ({ samples: new Float32Array(441), sampleRate: 44_100 })),
+    dispose: vi.fn(),
+  };
+  const deps: LocalVoiceDeps = {
+    getInstallRecord: async () => state.record,
+    download: vi.fn(
+      (variant, { signal, onProgress }) =>
+        new Promise<InstallRecord>((resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          state.download = {
+            variant,
+            signal,
+            onProgress,
+            finish: () => {
+              state.record = { variant, bytes: 73_000_000, installedAt: 1, files: [] } as InstallRecord;
+              resolve(state.record);
+            },
+            fail: reject,
+          };
+        }),
+    ),
+    deleteModel: vi.fn(async () => void (state.record = null)),
+    createClient: vi.fn(() => client),
+    watchInstall: (onChange) => void (state.installChanged = onChange),
+  };
+  return { deps, state, client };
+}
+
+function makeDeps(
+  options: {
+    settings?: Settings;
+    key?: string | null;
+    granted?: boolean;
+    api?: ReturnType<typeof fakeApi>;
+    localRecord?: InstallRecord | null;
+  } = {},
+): Fixture {
   const stored = { settings: options.settings ?? DEFAULT_SETTINGS, key: options.key ?? null };
   const permission = { granted: options.granted ?? true, calls: 0 };
   const audio = { src: '', play: vi.fn(async () => {}), pause: vi.fn() };
@@ -53,6 +107,7 @@ function makeDeps(options: { settings?: Settings; key?: string | null; granted?:
   ] as SpeechSynthesisVoice[];
   const speech = { speak: vi.fn(), cancel: vi.fn(), getVoices: () => voices, addEventListener: vi.fn() };
   const api = options.api ?? fakeApi();
+  const local = fakeLocal(options.localRecord);
   const deps: OptionsDeps = {
     loadSettings: async () => structuredClone(stored.settings),
     saveSettings: vi.fn(async (changes: SettingsChanges) => (stored.settings = { ...stored.settings, ...structuredClone(changes) })),
@@ -75,8 +130,9 @@ function makeDeps(options: { settings?: Settings; key?: string | null; granted?:
     createAudio: () => audio,
     createObjectURL: () => 'blob:sample',
     revokeObjectURL: vi.fn(),
+    local: local.deps,
   };
-  return { deps, stored, permission, audio, speech, api };
+  return { deps, stored, permission, audio, speech, api, local };
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -95,7 +151,7 @@ async function mount(fixture: Fixture) {
   return page;
 }
 
-function chooseProvider(value: 'webspeech' | 'elevenlabs') {
+function chooseProvider(value: 'webspeech' | 'elevenlabs' | 'local') {
   document.querySelector<HTMLInputElement>(`input[name="provider"][value="${value}"]`)!.checked = true;
 }
 
@@ -245,6 +301,7 @@ describe('options page: Save and Remove', () => {
       provider: 'elevenlabs',
       elevenlabs: { voiceId: DEFAULT_SETTINGS.elevenlabs.voiceId, modelId: 'eleven_v4_turbo' },
       webspeech: { voiceURI: 'urn:samantha' },
+      local: { voiceId: 'F1' },
     });
     expect(JSON.stringify(fixture.stored.settings)).not.toContain(FAKE_KEY);
     expect($<HTMLInputElement>('api-key').value).toBe('');
@@ -347,5 +404,203 @@ describe('options page: Test voice', () => {
     const utterance = fixture.speech.speak.mock.calls[0]![0] as { text: string; voice: SpeechSynthesisVoice };
     expect(utterance.text).toBe(SAMPLE_TEXT);
     expect(utterance.voice.name).toBe('Daniel');
+  });
+});
+
+const INSTALLED: InstallRecord = { variant: 'compact', bytes: 73_000_000, installedAt: 1, files: [] } as InstallRecord;
+
+describe('options page: built-in voice', () => {
+  async function submit() {
+    $<HTMLFormElement>('settings-form').requestSubmit();
+    await settle();
+    await settle();
+    return text('save-status');
+  }
+
+  it('downloads nothing until the licence box is ticked, and names the host first', async () => {
+    const fixture = makeDeps();
+    await mount(fixture);
+    expect(text('local-state')).toBe('Not downloaded.');
+    expect(text('local-source')).toMatch(/huggingface|Hugging Face sees your IP address/);
+    expect($<HTMLButtonElement>('local-download').textContent).toBe('Download 73 MB');
+    expect($<HTMLButtonElement>('local-download').disabled).toBe(true);
+    expect($<HTMLAnchorElement>('local-licence').href).toMatch(/^https:\/\/huggingface\.co\/.*LICENSE/);
+    $<HTMLButtonElement>('local-download').click();
+    await settle();
+    expect(fixture.local.deps.download).not.toHaveBeenCalled();
+    expect($<HTMLButtonElement>('test-local').disabled).toBe(true);
+    expect($('local-recommended').hidden).toBe(true);
+  });
+
+  it('shows progress, then the stored voice', async () => {
+    const fixture = makeDeps();
+    await mount(fixture);
+    $<HTMLInputElement>('local-accept').click();
+    $<HTMLButtonElement>('local-download').click();
+    await settle();
+    const download = fixture.local.state.download!;
+    expect(download.variant).toBe('compact');
+    expect($('local-progress').hidden).toBe(false);
+    expect($('local-cancel').hidden).toBe(false);
+    expect($<HTMLButtonElement>('local-download').disabled).toBe(true);
+
+    download.onProgress({ loaded: 36_500_000, total: 73_000_000 });
+    expect(text('local-status')).toBe('Downloading from huggingface.co: 37 MB of 73 MB.');
+    expect($<HTMLProgressElement>('local-progress').value).toBe(36_500_000);
+
+    download.finish();
+    await settle();
+    expect(text('local-status')).toMatch(/^Downloaded and checked\./);
+    expect(text('local-state')).toBe('Downloaded: Compact, 73 MB, stored in this browser.');
+    expect($('local-progress').hidden).toBe(true);
+    expect($<HTMLButtonElement>('test-local').disabled).toBe(false);
+    expect($('local-recommended').hidden).toBe(false);
+  });
+
+  it('cancels a download and keeps nothing', async () => {
+    const fixture = makeDeps();
+    await mount(fixture);
+    $<HTMLInputElement>('local-accept').click();
+    $<HTMLButtonElement>('local-download').click();
+    await settle();
+    $<HTMLButtonElement>('local-cancel').click();
+    await settle();
+    expect(fixture.local.state.download!.signal.aborted).toBe(true);
+    expect(text('local-status')).toBe('Download cancelled. Nothing was kept.');
+    expect(text('local-state')).toBe('Not downloaded.');
+    expect($('local-cancel').hidden).toBe(true);
+  });
+
+  it('says why a download failed', async () => {
+    const fixture = makeDeps();
+    await mount(fixture);
+    $<HTMLInputElement>('local-accept').click();
+    $<HTMLButtonElement>('local-download').click();
+    await settle();
+    fixture.local.state.download!.fail(new DownloadError('vocoder.onnx did not match its checksum.'));
+    await settle();
+    expect(text('local-status')).toBe('vocoder.onnx did not match its checksum. Nothing was kept.');
+    expect($('local-status').dataset.tone).toBe('error');
+  });
+
+  it('will not save the built-in voice before it is downloaded', async () => {
+    const fixture = makeDeps();
+    await mount(fixture);
+    chooseProvider('local');
+    expect(await submit()).toBe('Download the built-in voice first, or choose another voice.');
+    expect(fixture.deps.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('saves the built-in voice and the chosen speaker once downloaded', async () => {
+    const fixture = makeDeps({ localRecord: INSTALLED, settings: { ...DEFAULT_SETTINGS, local: { voiceId: 'M3' } } });
+    await mount(fixture);
+    expect($<HTMLSelectElement>('local-voice').value).toBe('M3');
+    chooseProvider('local');
+    $<HTMLSelectElement>('local-voice').value = 'F2';
+    expect(await submit()).toMatch(/^Saved\./);
+    expect(fixture.stored.settings).toMatchObject({ provider: 'local', local: { voiceId: 'F2' } });
+    expect(fixture.permission.calls).toBe(0);
+  });
+
+  it('plays a sample made on this computer with the chosen speaker', async () => {
+    const fixture = makeDeps({ localRecord: INSTALLED });
+    await mount(fixture);
+    $<HTMLSelectElement>('local-voice').value = 'M1';
+    $<HTMLButtonElement>('test-local').click();
+    await settle();
+    await settle();
+    expect(fixture.local.client.synthesize).toHaveBeenCalledWith(SAMPLE_TEXT, expect.objectContaining({ lang: 'en', voiceId: 'M1' }));
+    expect(fixture.audio.src).toBe('blob:sample');
+    expect(fixture.audio.play).toHaveBeenCalled();
+    expect(text('local-status')).toBe('Playing the sample.');
+  });
+
+  it('follows a download or delete made in another tab', async () => {
+    const fixture = makeDeps();
+    await mount(fixture);
+    fixture.local.state.record = INSTALLED;
+    fixture.local.state.installChanged!();
+    await settle();
+    expect(text('local-state')).toBe('Downloaded: Compact, 73 MB, stored in this browser.');
+    expect($<HTMLButtonElement>('test-local').disabled).toBe(false);
+
+    fixture.local.state.record = null;
+    fixture.local.state.installChanged!();
+    await settle();
+    expect(text('local-state')).toBe('Not downloaded.');
+    expect($<HTMLButtonElement>('test-local').disabled).toBe(true);
+  });
+
+  it('makes the next sample with the new model after a download here or in another tab', async () => {
+    const fixture = makeDeps({ localRecord: INSTALLED });
+    await mount(fixture);
+    $<HTMLButtonElement>('test-local').click();
+    await settle();
+    expect(fixture.local.deps.createClient).toHaveBeenCalledTimes(1);
+
+    // Another tab replaced Compact with Full: the playing sample stops and the old worker goes.
+    fixture.local.state.record = { ...INSTALLED, variant: 'full', bytes: 267_000_000, installedAt: 2 } as InstallRecord;
+    fixture.local.state.installChanged!();
+    await settle();
+    expect(fixture.audio.pause).toHaveBeenCalled();
+    expect(fixture.local.client.dispose).toHaveBeenCalledTimes(1);
+    $<HTMLButtonElement>('test-local').click();
+    await settle();
+    expect(fixture.local.deps.createClient).toHaveBeenCalledTimes(2);
+
+    // The same happens when this tab downloads again.
+    $<HTMLInputElement>('local-accept').click();
+    $<HTMLButtonElement>('local-download').click();
+    await settle();
+    fixture.local.state.download!.finish();
+    await settle();
+    expect(fixture.local.client.dispose).toHaveBeenCalledTimes(2);
+    $<HTMLButtonElement>('test-local').click();
+    await settle();
+    expect(fixture.local.deps.createClient).toHaveBeenCalledTimes(3);
+
+    // A change event that leaves the install as it was keeps the worker.
+    fixture.local.state.installChanged!();
+    await settle();
+    expect(fixture.local.client.dispose).toHaveBeenCalledTimes(2);
+  });
+
+  it('checks the install again before saving the built-in voice', async () => {
+    const fixture = makeDeps({ localRecord: INSTALLED });
+    await mount(fixture);
+    // Another tab deleted it, and this page missed the change event.
+    fixture.local.state.record = null;
+    chooseProvider('local');
+    expect(await submit()).toBe('Download the built-in voice first, or choose another voice.');
+    expect(fixture.deps.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('keeps settings another tab saved when deleting the voice', async () => {
+    const fixture = makeDeps({ localRecord: INSTALLED, settings: { ...DEFAULT_SETTINGS, provider: 'local' } });
+    await mount(fixture);
+    // Another tab switched to ElevenLabs after this page loaded.
+    fixture.stored.settings = { ...DEFAULT_SETTINGS, provider: 'elevenlabs', webspeech: { voiceURI: 'urn:daniel' } };
+    $<HTMLButtonElement>('local-delete').click();
+    await settle();
+    await settle();
+    expect(fixture.stored.settings).toMatchObject({ provider: 'elevenlabs', webspeech: { voiceURI: 'urn:daniel' } });
+    expect(fixture.deps.saveSettings).not.toHaveBeenCalled();
+    expect(text('local-status')).toBe('Deleted the downloaded voice.');
+  });
+
+  it('deletes the voice and moves a saved choice back to the browser voice', async () => {
+    const fixture = makeDeps({ localRecord: INSTALLED, settings: { ...DEFAULT_SETTINGS, provider: 'local' } });
+    await mount(fixture);
+    $<HTMLButtonElement>('test-local').click();
+    await settle();
+    $<HTMLButtonElement>('local-delete').click();
+    await settle();
+    await settle();
+    expect(fixture.local.deps.deleteModel).toHaveBeenCalled();
+    expect(fixture.local.client.dispose).toHaveBeenCalled();
+    expect(fixture.stored.settings.provider).toBe('webspeech');
+    expect(text('local-status')).toBe('Deleted the downloaded voice. Lectern uses the browser voice now.');
+    expect(text('local-state')).toBe('Not downloaded.');
+    expect(document.querySelector<HTMLInputElement>('input[value="webspeech"]')!.checked).toBe(true);
   });
 });
