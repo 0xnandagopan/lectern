@@ -81,15 +81,16 @@ describe('SentenceEngine', () => {
     ]);
   });
 
-  it('stops back to the first sentence', () => {
+  it('plays from the first sentence, then resumes where it paused', () => {
     const { engine, speaker } = setup();
     engine.play();
+    expect(speaker.calls).toEqual(['One.']);
     speaker.finish();
-    engine.stop();
-    expect(engine.state).toBe('idle');
-    expect(engine.index).toBe(0);
+    engine.pause();
+    expect(engine.state).toBe('paused');
+    expect(engine.index).toBe(1);
     engine.play();
-    expect(speaker.calls.at(-1)).toBe('One.');
+    expect(speaker.calls).toEqual(['One.', 'Two.', 'Two.']);
   });
 
   it('replays from the start after it ends', () => {
@@ -205,6 +206,45 @@ describe('TimerSpeaker', () => {
     expect(log.at(-1)).toBe('end');
   });
 
+  it('paces at the rate it was given', () => {
+    const log: string[] = [];
+    const speaker = new TimerSpeaker({ msPerChar: 10, rate: 2 });
+    speaker.speak('Hi there.', {
+      onStart: () => log.push('start'),
+      onBoundary: (i, n) => log.push(`word ${i}+${n}`),
+      onEnd: () => log.push('end'),
+      onError: () => log.push('error'),
+    });
+    // 9 chars at 5ms each.
+    vi.advanceTimersByTime(44);
+    expect(log).toEqual(['start', 'word 0+2', 'word 3+5']);
+    vi.advanceTimersByTime(1);
+    expect(log.at(-1)).toBe('end');
+  });
+
+  it('keeps the words already read and paces the rest at a new rate', () => {
+    const log: string[] = [];
+    // 'One two three four.': words at 0, 4, 8 and 14, 19 chars.
+    const speaker = new TimerSpeaker({ msPerChar: 10 });
+    speaker.speak('One two three four.', {
+      onStart: () => log.push('start'),
+      onBoundary: (i) => log.push(`word ${i}`),
+      onEnd: () => log.push('end'),
+      onError: () => log.push('error'),
+    });
+    vi.advanceTimersByTime(50);
+    expect(log).toEqual(['start', 'word 0', 'word 4']);
+    // 5 chars covered; the other 14 take 5ms each at 2x.
+    speaker.setRate(2);
+    vi.advanceTimersByTime(15);
+    expect(log).toEqual(['start', 'word 0', 'word 4', 'word 8']);
+    vi.advanceTimersByTime(30);
+    expect(log).toEqual(['start', 'word 0', 'word 4', 'word 8', 'word 14']);
+    vi.advanceTimersByTime(25);
+    // No word twice and no second start.
+    expect(log).toEqual(['start', 'word 0', 'word 4', 'word 8', 'word 14', 'end']);
+  });
+
   it('fires nothing after cancel', () => {
     const onEnd = vi.fn();
     const speaker = new TimerSpeaker({ msPerChar: 10 });
@@ -281,6 +321,77 @@ describe('WebSpeechSpeaker', () => {
     speech.fire(u!, 'boundary', { name: 'word', charIndex: 6, charLength: 0 });
     speech.fire(u!, 'end');
     expect(log).toEqual(['start', 'word 6+5', 'end']);
+  });
+
+  it('speaks at the rate it was given', () => {
+    const speech = fakeSpeech([EN_VOICE]);
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en', rate: 1.5 });
+    speaker.speak('One.', recorder().cb);
+    expect(speech.spoken[0]!.rate).toBe(1.5);
+  });
+
+  it('restarts mid-sentence at a new rate from the word being spoken', () => {
+    const speech = fakeSpeech([EN_VOICE]);
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en' });
+    const { log, cb } = recorder();
+    speaker.speak('One two three four.', cb);
+    const [first] = speech.spoken;
+    speech.fire(first!, 'start');
+    speech.fire(first!, 'boundary', { name: 'word', charIndex: 0, charLength: 3 });
+    speech.fire(first!, 'boundary', { name: 'word', charIndex: 4, charLength: 3 });
+
+    speaker.setRate(2);
+    expect(speech.raw.cancel).toHaveBeenCalledTimes(1);
+    const second = speech.spoken[1]!;
+    expect(second.text).toBe('two three four.');
+    expect(second.rate).toBe(2);
+    // The cancelled utterance's late events don't count.
+    speech.fire(first!, 'error', { error: 'interrupted' });
+    speech.fire(first!, 'boundary', { name: 'word', charIndex: 8, charLength: 5 });
+    speech.fire(first!, 'end');
+
+    // Offsets stay relative to the whole sentence, and start doesn't repeat.
+    speech.fire(second, 'start');
+    speech.fire(second, 'boundary', { name: 'word', charIndex: 0, charLength: 3 });
+    speech.fire(second, 'boundary', { name: 'word', charIndex: 4, charLength: 5 });
+    speech.fire(second, 'end');
+    expect(log).toEqual(['start', 'word 0+3', 'word 4+3', 'word 4+3', 'word 8+5', 'end']);
+
+    // A second change restarts from the last word again, after the first restart.
+    speaker.speak('Five six.', cb);
+    const third = speech.spoken[2]!;
+    speech.fire(third, 'boundary', { name: 'word', charIndex: 5, charLength: 3 });
+    speaker.setRate(0.5);
+    expect(speech.spoken[3]!.text).toBe('six.');
+    expect(speech.spoken[3]!.rate).toBe(0.5);
+    speech.fire(speech.spoken[3]!, 'boundary', { name: 'word', charIndex: 0, charLength: 3 });
+    expect(log.at(-1)).toBe('word 5+3');
+  });
+
+  it('applies a new rate before speech starts, and does nothing with no sentence', () => {
+    const speech = fakeSpeech([EN_VOICE]);
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en' });
+    speaker.setRate(2);
+    expect(speech.spoken).toHaveLength(0);
+    expect(speech.raw.cancel).not.toHaveBeenCalled();
+    speaker.speak('One.', recorder().cb);
+    expect(speech.spoken[0]!.rate).toBe(2);
+    // Same rate again: no restart.
+    speaker.setRate(2);
+    expect(speech.spoken).toHaveLength(1);
+  });
+
+  it('uses the new rate for a sentence still waiting for voices', async () => {
+    const speech = fakeSpeech([]);
+    const speaker = new WebSpeechSpeaker(speech.synth, speech.Utterance, { lang: 'en', voiceWaitMs: 1000 });
+    speaker.speak('One.', recorder().cb);
+    speaker.setRate(1.25);
+    expect(speech.spoken).toHaveLength(0);
+    speech.loadVoices([EN_VOICE]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(speech.spoken).toHaveLength(1);
+    expect(speech.spoken[0]!.rate).toBe(1.25);
+    expect(speech.spoken[0]!.voice?.name).toBe('En');
   });
 
   it('ignores events from a cancelled utterance', () => {

@@ -37,7 +37,7 @@ export function watchElevenLabsPermission(): void {
     if (!removed.origins?.some((origin) => ELEVENLABS_ORIGINS.includes(origin))) return;
     void (async () => {
       const settings = await loadSettings();
-      if (settings.provider === 'elevenlabs') await saveSettings({ ...settings, provider: 'webspeech' });
+      if (settings.provider === 'elevenlabs') await saveSettings({ provider: 'webspeech' });
     })();
   });
 }

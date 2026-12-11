@@ -28,6 +28,8 @@ export const E2E_ATTR = {
   spans: 'data-lectern-e2e-spans',
   /** JSON: every `sentence-start` index since the last load, in order. */
   started: 'data-lectern-e2e-started',
+  /** JSON: when each of those started, in ms since the load. */
+  startedMs: 'data-lectern-e2e-started-ms',
   /** Prefix: `<prefix><probe name>` holds a frame probe's JSON result. */
   frameProbe: 'data-lectern-e2e-frame-probe-',
   /** Prefix for probes run in the content script itself. */

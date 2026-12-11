@@ -33,6 +33,7 @@
     "wxt": "0.21.5"
   },
   "dependencies": {
+    "@fontsource-variable/instrument-sans": "5.3.1",
     "@mozilla/readability": "0.6.0"
   }
 }

@@ -4,6 +4,8 @@ import { browser } from 'wxt/browser';
 import {
   DEFAULT_ELEVENLABS_VOICE_ID,
   DEFAULT_SETTINGS,
+  SPEEDS,
+  formatSpeed,
   normalizeApiKey,
   parseSettings,
   redactSecret,
@@ -11,6 +13,7 @@ import {
 import {
   API_KEYS_KEY,
   SETTINGS_KEY,
+  SPEED_KEY,
   getApiKey,
   hasApiKey,
   loadSettings,
@@ -30,6 +33,7 @@ describe('parseSettings', () => {
       provider: 'webspeech',
       elevenlabs: { voiceId: DEFAULT_ELEVENLABS_VOICE_ID, modelId: 'eleven_v4_turbo' },
       webspeech: { voiceURI: null },
+      speed: 1,
     });
   });
 
@@ -45,7 +49,22 @@ describe('parseSettings', () => {
       provider: 'elevenlabs',
       elevenlabs: { voiceId: DEFAULT_ELEVENLABS_VOICE_ID, modelId: 'eleven_flash_v2_5' },
       webspeech: { voiceURI: null },
+      speed: 1,
     });
+  });
+
+  it('accepts exactly the six speeds and defaults to 1x', () => {
+    expect(SPEEDS).toEqual([0.25, 0.5, 1, 1.25, 1.5, 2]);
+    for (const speed of SPEEDS) expect(parseSettings({ speed }).speed).toBe(speed);
+    for (const speed of [0, 0.75, 1.1, 2.5, 3, -1, '2', '1.5x', null, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(parseSettings({ speed }).speed, String(speed)).toBe(1);
+    }
+    // A bad speed doesn't reset the other fields.
+    expect(parseSettings({ provider: 'elevenlabs', speed: 9 })).toMatchObject({ provider: 'elevenlabs', speed: 1 });
+  });
+
+  it('formats speeds the way the player shows them', () => {
+    expect(SPEEDS.map(formatSpeed)).toEqual(['0.25x', '0.5x', '1x', '1.25x', '1.5x', '2x']);
   });
 
   it('rejects an unknown provider and non-object input', () => {
@@ -87,6 +106,39 @@ describe('settings store', () => {
     expect(await loadSettings()).toMatchObject({ provider: 'webspeech', elevenlabs: { voiceId: 'v1' } });
   });
 
+  it('merges a partial save into what is stored', async () => {
+    await saveSettings({ provider: 'elevenlabs', elevenlabs: { voiceId: 'v1', modelId: 'm1' } });
+    // The player saves only the speed; the options page only its own fields.
+    await saveSettings({ speed: 1.5 });
+    await saveSettings({ webspeech: { voiceURI: 'urn:x' } });
+    expect(await loadSettings()).toEqual({
+      version: 1,
+      provider: 'elevenlabs',
+      elevenlabs: { voiceId: 'v1', modelId: 'm1' },
+      webspeech: { voiceURI: 'urn:x' },
+      speed: 1.5,
+    });
+    // An invalid speed falls back to 1x, like any invalid field.
+    await saveSettings({ speed: 3 as never });
+    expect((await loadSettings()).speed).toBe(1);
+  });
+
+  it('keeps the speed under its own key, so the player and the options page never overwrite each other', async () => {
+    await saveSettings({ speed: 2 });
+    expect(await browser.storage.local.get([SETTINGS_KEY, SPEED_KEY])).toEqual({ [SPEED_KEY]: 2 });
+
+    // Both read before either writes, as in two extension pages at once.
+    await Promise.all([saveSettings({ speed: 0.5 }), saveSettings({ provider: 'elevenlabs' })]);
+    const stored = await browser.storage.local.get([SETTINGS_KEY, SPEED_KEY]);
+    expect(stored[SPEED_KEY]).toBe(0.5);
+    expect(stored[SETTINGS_KEY]).not.toHaveProperty('speed');
+    expect(await loadSettings()).toMatchObject({ provider: 'elevenlabs', speed: 0.5 });
+
+    // A tampered speed falls back to 1x.
+    await browser.storage.local.set({ [SPEED_KEY]: 7 });
+    expect((await loadSettings()).speed).toBe(1);
+  });
+
   it('keeps the key out of the settings object', async () => {
     await setApiKey('elevenlabs', ` ${FAKE_KEY} `);
     await saveSettings(DEFAULT_SETTINGS);
@@ -115,10 +167,15 @@ describe('settings store', () => {
     const stop = watchSettings(onChange);
     await setApiKey('elevenlabs', FAKE_KEY);
     await saveSettings(DEFAULT_SETTINGS);
+    await saveSettings({ speed: 1.5 });
     await browser.storage.local.set({ unrelated: 1 });
     stop();
     await saveSettings(DEFAULT_SETTINGS);
-    expect(onChange.mock.calls).toEqual([[{ settings: false, keys: true }], [{ settings: true, keys: false }]]);
+    expect(onChange.mock.calls).toEqual([
+      [{ settings: false, keys: true }],
+      [{ settings: true, keys: false }],
+      [{ settings: true, keys: false }],
+    ]);
     expect(JSON.stringify(onChange.mock.calls)).not.toContain(FAKE_KEY);
   });
 

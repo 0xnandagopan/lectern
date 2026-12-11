@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   CONNECT_TYPE,
+  MAX_FRAME_SIZE,
   MAX_SENTENCES,
   MAX_SENTENCE_LENGTH,
+  PLAYER_SIZE,
   PROTOCOL_VERSION,
   isHello,
   parseConnect,
@@ -39,6 +41,7 @@ describe('parsePageToFrame', () => {
       parsePageToFrame({ type: 'load', sentences: ['A.', 'B.'], lang: 'en', driver: 'timer', msPerChar: 20 }),
     ).toEqual({ type: 'load', sentences: ['A.', 'B.'], lang: 'en', driver: 'timer', msPerChar: 20 });
     expect(parsePageToFrame({ type: 'probe', name: 'audio' })).toEqual({ type: 'probe', name: 'audio' });
+    expect(parsePageToFrame({ type: 'pointer-away', x: 1 })).toEqual({ type: 'pointer-away' });
     expect(parsePageToFrame({ type: 'seek', index: 12, play: true, extra: 1 })).toEqual({
       type: 'seek',
       index: 12,
@@ -70,6 +73,8 @@ describe('parsePageToFrame', () => {
     expect(parsePageToFrame({ ...load, msPerChar: -1 })).toBeNull();
     expect(parsePageToFrame({ ...load, sentences: ['x'.repeat(10_001)] })).toBeNull();
     expect(parsePageToFrame({ type: 'probe', name: 'eval' })).toBeNull();
+    // There is no Stop: Play resumes, and the page removes the frame to end.
+    expect(parsePageToFrame({ type: 'stop' })).toBeNull();
         expect(parsePageToFrame([{ type: 'play' }])).toBeNull();
   });
 });
@@ -84,6 +89,7 @@ describe('parseFrameToPage', () => {
       { type: 'ended' },
       { type: 'error', code: 'speech-timeout', message: 'no start' },
       { type: 'probe-result', name: 'fetch', result: '{}' },
+      { type: 'resize', width: 203, height: 189, expanded: true },
     ];
     for (const event of events) expect(parseFrameToPage(event)).toEqual(event);
   });
@@ -95,5 +101,19 @@ describe('parseFrameToPage', () => {
     expect(parseFrameToPage({ type: 'state', state: 'buffering' })).toBeNull();
     expect(parseFrameToPage({ type: 'error', code: 'oops', message: '' })).toBeNull();
     expect(parseFrameToPage({ type: 'ready', protocol: 0 })).toBeNull();
+  });
+
+  it('keeps a resize between the bar and the largest frame', () => {
+    const resize = (width: unknown, height: unknown, expanded: unknown = false) =>
+      parseFrameToPage({ type: 'resize', width, height, expanded });
+    expect(resize(PLAYER_SIZE.width, PLAYER_SIZE.height)).not.toBeNull();
+    expect(resize(MAX_FRAME_SIZE.width, MAX_FRAME_SIZE.height)).not.toBeNull();
+    expect(resize(PLAYER_SIZE.width - 1, PLAYER_SIZE.height)).toBeNull();
+    expect(resize(PLAYER_SIZE.width, PLAYER_SIZE.height - 1)).toBeNull();
+    expect(resize(MAX_FRAME_SIZE.width + 1, PLAYER_SIZE.height)).toBeNull();
+    expect(resize(PLAYER_SIZE.width, MAX_FRAME_SIZE.height + 1)).toBeNull();
+    expect(resize(200.5, 100)).toBeNull();
+    expect(resize('200', 100)).toBeNull();
+    expect(resize(200, 100, 'yes')).toBeNull();
   });
 });

@@ -149,17 +149,6 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s player frame', (browserN
     findings.mainWorldRegistry = registry;
   });
 
-  it('stops playback and clears the highlight', async () => {
-    const page = await connectedPage();
-    await command(page, { cmd: 'load', driver: 'timer', msPerChar: MS_PER_CHAR });
-    await command(page, { cmd: 'frame', message: { type: 'play' } });
-    await waitForAttr(page, ATTR.sentence, '0');
-    await command(page, { cmd: 'frame', message: { type: 'stop' } });
-
-    await waitForAttr(page, ATTR.state, 'idle');
-    expect(await attr(page, ATTR.sentence)).toBeNull();
-  });
-
   it('plays from the frame Play button with the Web Speech driver', async () => {
     const page = await connectedPage();
     await clickInFrame(page, 'play');

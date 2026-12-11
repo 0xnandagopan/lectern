@@ -18,6 +18,8 @@ export interface TestPage {
   screenshot(file: string): Promise<void>;
   /** A real mouse click at viewport coordinates. It counts as a user gesture. */
   click(x: number, y: number): Promise<void>;
+  /** Moves the mouse to viewport coordinates, for hover states. */
+  move(x: number, y: number): Promise<void>;
   /**
    * Runs `fn` in the main world of the first frame whose URL contains
    * `urlPart`, such as the player frame. Extension frames see the extension
@@ -148,6 +150,7 @@ export async function launchChromium(
         evaluate: (fn, arg) => page.evaluate(fn, arg),
         screenshot: async (file) => void (await page.screenshot({ path: file })),
         click: (x, y) => page.mouse.click(x, y),
+        move: (x, y) => page.mouse.move(x, y),
         evaluateInFrame: (urlPart, fn, arg) => frameWith(page.frames(), urlPart).evaluate(fn, arg),
         reload: async () => void (await page.reload()),
         close: () => page.close(),
@@ -207,6 +210,7 @@ export async function launchFirefox(
         evaluate: (fn, arg) => page.evaluate(fn, arg) as Promise<Awaited<ReturnType<typeof fn>>>,
         screenshot: async (file) => void (await page.screenshot({ path: file })),
         click: (x, y) => page.mouse.click(x, y),
+        move: (x, y) => page.mouse.move(x, y),
         evaluateInFrame: (urlPart, fn, arg) =>
           frameWith(page.frames(), urlPart).evaluate(fn, arg) as Promise<Awaited<ReturnType<typeof fn>>>,
         reload: async () => void (await page.reload()),

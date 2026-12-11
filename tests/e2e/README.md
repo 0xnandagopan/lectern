@@ -27,7 +27,7 @@ can't load extensions. `launchFirefox()` starts `$LECTERN_FIREFOX_BIN` (Firefox
 refuses to navigate to extension URLs, so `extensionUrl` is Chromium only.
 
 Both launchers return an `ExtensionSession` whose pages share one small API
-(`goto`, `waitForSelector`, `evaluate`, `screenshot`, `click`). `evaluate` runs in the
+(`goto`, `waitForSelector`, `evaluate`, `screenshot`, `click`, `move`). `evaluate` runs in the
 page's main world. It can't see content-script variables, so the content script
 reports its state through attributes on `<html>`.
 
@@ -66,12 +66,20 @@ The e2e build's content script also installs a test bridge
 `data-lectern-*` attributes on `<html>` (`src/shared/player/page-attributes.ts`).
 `frameProbe()` runs a spike probe inside the player frame and returns its
 JSON result. `clickInFrame()` clicks an element inside the frame with a real
-mouse click, which counts as a user gesture in the frame.
+mouse click, which counts as a user gesture in the frame. `hoverInFrame()`
+moves the mouse onto one, which expands the bar, and `chooseSpeed()` opens
+the speed menu and clicks an item. All three read positions from the frame's
+`layout` probe, and probe again until the layout matches the frame's current
+size, because the frame grows for its menu a moment after it opens.
+
+`support/storage.ts` reads and writes the extension's `storage.local` from the
+player frame, which runs at the extension origin in both browsers.
 
 The hooks also report every span loaded into the player
 (`data-lectern-e2e-spans`) and every `sentence-start` index since the last
 load (`data-lectern-e2e-started`), so a test can check that the whole article
-was read in order. `command(page, { cmd: 'toolbar' })` runs what a repeat
+was read in order. `data-lectern-e2e-started-ms` holds the time each of those
+sentences started, in ms since the load, for pacing checks. `command(page, { cmd: 'toolbar' })` runs what a repeat
 toolbar click runs in the content script. To test the background's side of a
 toolbar click on Chromium, call `session.evaluateInBackground()`: in e2e
 builds the service worker exposes the click handler as

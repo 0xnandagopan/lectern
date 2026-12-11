@@ -7,6 +7,7 @@ import { startElevenLabsMock, type ElevenLabsMock } from './support/elevenlabs-m
 import { startFixtureServer, type FixtureServer } from './support/fixture-server';
 import { CHROME_E2E_BUILD, FIREFOX_E2E_BUILD, FIXTURES_DIR } from './support/paths';
 import { attr, clickInFrame, command, contentProbe, frameProbe, openConnected, waitForAttr } from './support/player';
+import { PLAYER, storageGet, storageSet, storageUpdate, type ExtensionGlobal } from './support/storage';
 
 const BUILDS: Record<BrowserName, string> = {
   chromium: CHROME_E2E_BUILD,
@@ -14,7 +15,6 @@ const BUILDS: Record<BrowserName, string> = {
 };
 
 const ARTICLE = 'articles/simple-article.html';
-const PLAYER = 'player.html';
 /** Not a real key. Real keys never appear in tests. */
 const FAKE_KEY = 'sk_test_fake_e2e_0123456789';
 
@@ -24,34 +24,6 @@ const ELEVENLABS_SETTINGS = {
   elevenlabs: { voiceId: 'JBFqnCBsd6RMkjVDRZzb', modelId: 'eleven_v4_turbo' },
   webspeech: { voiceURI: null },
 };
-
-/** Runs in an extension page or frame: Firefox has `browser`, Chromium `chrome`. */
-type ExtensionGlobal = { storage: { local: { set(i: object): Promise<void>; get(k: unknown): Promise<object>; clear(): Promise<void> } } };
-
-async function storageSet(page: TestPage, items: Record<string, unknown>): Promise<void> {
-  await page.evaluateInFrame(
-    PLAYER,
-    async (json) => {
-      const api = ((globalThis as { browser?: ExtensionGlobal }).browser ?? (globalThis as unknown as { chrome: ExtensionGlobal }).chrome);
-      await api.storage.local.clear();
-      await api.storage.local.set(JSON.parse(json) as object);
-    },
-    JSON.stringify(items),
-  );
-}
-
-async function storageGet(page: TestPage, frameUrl = PLAYER): Promise<Record<string, unknown>> {
-  return JSON.parse(
-    await page.evaluateInFrame(
-      frameUrl,
-      async () => {
-        const api = ((globalThis as { browser?: ExtensionGlobal }).browser ?? (globalThis as unknown as { chrome: ExtensionGlobal }).chrome);
-        return JSON.stringify(await api.storage.local.get(null));
-      },
-      '',
-    ),
-  ) as Record<string, unknown>;
-}
 
 describe.each(Object.keys(BUILDS) as BrowserName[])('%s settings and providers', (browserName) => {
   let server: FixtureServer;
@@ -205,6 +177,29 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s settings and providers',
     expect(mock.requests.some((r) => r.method === 'POST' && r.key === FAKE_KEY)).toBe(true);
   });
 
+  it('uses a new ElevenLabs model saved while reading on the next Play', async () => {
+    const page = await pageWithStorage({ settings: ELEVENLABS_SETTINGS, apiKeys: { elevenlabs: FAKE_KEY } });
+    await pressPlay(page);
+    await page.waitForSelector(`html[${ATTR.sentence}="0"], html[${ATTR.error}]`, 15_000);
+    // Headless Firefox may have failed or finished already (no audio sink).
+    if ((await attr(page, ATTR.state)) === 'playing') {
+      await clickInFrame(page, 'play');
+      await waitForAttr(page, ATTR.state, 'paused');
+    }
+    expect(mock.requests.filter((r) => r.method === 'POST').every((r) => r.modelId === 'eleven_v4_turbo')).toBe(true);
+
+    // Only the settings change, as when the options page saves a model.
+    await storageUpdate(page, {
+      settings: { ...ELEVENLABS_SETTINGS, elevenlabs: { ...ELEVENLABS_SETTINGS.elevenlabs, modelId: 'eleven_flash_v2_5' } },
+    });
+    // The frame reads the change before Play does.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await clickInFrame(page, 'play');
+    await expect
+      .poll(() => mock.requests.some((r) => r.method === 'POST' && r.modelId === 'eleven_flash_v2_5'), { timeout: 10_000 })
+      .toBe(true);
+  });
+
   it('pauses on a rejected key and offers the browser voice', async () => {
     mock.failWith = { status: 401, code: 'invalid_api_key', message: 'Invalid API key' };
     const page = await pageWithStorage({ settings: ELEVENLABS_SETTINGS, apiKeys: { elevenlabs: FAKE_KEY } });
@@ -259,29 +254,6 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s settings and providers',
       await waitForAttr(page, ATTR.sentence, String(target), 15_000);
       await page.screenshot(await artifactPath(`${browserName}-elevenlabs-seek.png`));
     }
-  });
-
-  it('Stop wins over a Play that is still waiting for new settings', async () => {
-    const page = await pageWithStorage({});
-    // Saved settings make the next Play read storage before it starts.
-    await storageSet(page, {
-      [E2E_ELEVENLABS_BASE_KEY]: mock.origin,
-      settings: ELEVENLABS_SETTINGS,
-      apiKeys: { elevenlabs: FAKE_KEY },
-    });
-    await page.evaluateInFrame(
-      PLAYER,
-      () => {
-        document.querySelector<HTMLButtonElement>('#play')!.click();
-        document.querySelector<HTMLButtonElement>('#stop')!.click();
-        return '';
-      },
-      '',
-    );
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
-    findings.stopDuringPlay = { state: await attr(page, ATTR.state), requests: mock.requests.length };
-    expect(await attr(page, ATTR.state)).toBe('idle');
-    expect(mock.requests.filter((r) => r.method === 'POST')).toEqual([]);
   });
 
   it('stops ElevenLabs requests as soon as the settings turn it off', async () => {

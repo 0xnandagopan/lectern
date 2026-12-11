@@ -75,7 +75,7 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s spike probes', (browserN
     const pageActivation = await attr(page, E2E_ATTR.pageActivation);
     const noGesture = JSON.parse((await attr(page, `${E2E_ATTR.frameProbe}audio`)) ?? 'null');
 
-    await clickInFrame(page, 'label');
+    await clickInFrame(page, 'blank');
     const afterClick = await frameProbe(page, 'audio', undefined, PROBE_TIMEOUT_MS);
     findings.q1Audio = { noGesture: { pageActivation, ...noGesture }, afterClick };
     console.info(`[${browserName}] Q1 ${JSON.stringify(findings.q1Audio)}`);
@@ -146,7 +146,7 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s spike probes', (browserN
     const page = await session.newPage();
     await openConnected(page, server.url(ARTICLE));
 
-    await clickInFrame(page, 'label');
+    await clickInFrame(page, 'blank');
     const frame =await frameProbe(page, 'speech', undefined, PROBE_TIMEOUT_MS);
     // A click on the article gives the page (and the content script) a gesture.
     await page.click(40, 120);

@@ -99,12 +99,6 @@ export class SentenceEngine {
     else this.play();
   }
 
-  stop(): void {
-    this.#speaker?.cancel();
-    this.#index = 0;
-    this.#setState('idle');
-  }
-
   #speakCurrent(): void {
     const index = this.#index;
     const text = this.#sentences[index] ?? '';

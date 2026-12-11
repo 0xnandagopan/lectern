@@ -15,15 +15,27 @@ type Listener = () => void;
 
 /** An audio element the test moves through time by hand. */
 export class FakeAudio implements AudioLike {
-  src = '';
+  #src = '';
   currentTime = 0;
   duration = Number.NaN;
   paused = true;
   preload = '';
+  playbackRate = 1;
+  defaultPlaybackRate = 1;
   playCalls = 0;
   /** play() rejects with this, once. */
   playError: Error | null = null;
   readonly #listeners = new Map<string, Set<Listener>>();
+
+  get src(): string {
+    return this.#src;
+  }
+
+  /** Like a media element, a new source resets the rate to the default rate. */
+  set src(value: string) {
+    this.#src = value;
+    this.playbackRate = this.defaultPlaybackRate;
+  }
 
   async play(): Promise<void> {
     this.playCalls++;
