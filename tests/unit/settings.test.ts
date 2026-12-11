@@ -13,6 +13,7 @@ import {
 import {
   API_KEYS_KEY,
   SETTINGS_KEY,
+  SPEED_KEY,
   getApiKey,
   hasApiKey,
   loadSettings,
@@ -122,6 +123,22 @@ describe('settings store', () => {
     expect((await loadSettings()).speed).toBe(1);
   });
 
+  it('keeps the speed under its own key, so the player and the options page never overwrite each other', async () => {
+    await saveSettings({ speed: 2 });
+    expect(await browser.storage.local.get([SETTINGS_KEY, SPEED_KEY])).toEqual({ [SPEED_KEY]: 2 });
+
+    // Both read before either writes, as in two extension pages at once.
+    await Promise.all([saveSettings({ speed: 0.5 }), saveSettings({ provider: 'elevenlabs' })]);
+    const stored = await browser.storage.local.get([SETTINGS_KEY, SPEED_KEY]);
+    expect(stored[SPEED_KEY]).toBe(0.5);
+    expect(stored[SETTINGS_KEY]).not.toHaveProperty('speed');
+    expect(await loadSettings()).toMatchObject({ provider: 'elevenlabs', speed: 0.5 });
+
+    // A tampered speed falls back to 1x.
+    await browser.storage.local.set({ [SPEED_KEY]: 7 });
+    expect((await loadSettings()).speed).toBe(1);
+  });
+
   it('keeps the key out of the settings object', async () => {
     await setApiKey('elevenlabs', ` ${FAKE_KEY} `);
     await saveSettings(DEFAULT_SETTINGS);
@@ -150,10 +167,15 @@ describe('settings store', () => {
     const stop = watchSettings(onChange);
     await setApiKey('elevenlabs', FAKE_KEY);
     await saveSettings(DEFAULT_SETTINGS);
+    await saveSettings({ speed: 1.5 });
     await browser.storage.local.set({ unrelated: 1 });
     stop();
     await saveSettings(DEFAULT_SETTINGS);
-    expect(onChange.mock.calls).toEqual([[{ settings: false, keys: true }], [{ settings: true, keys: false }]]);
+    expect(onChange.mock.calls).toEqual([
+      [{ settings: false, keys: true }],
+      [{ settings: true, keys: false }],
+      [{ settings: true, keys: false }],
+    ]);
     expect(JSON.stringify(onChange.mock.calls)).not.toContain(FAKE_KEY);
   });
 

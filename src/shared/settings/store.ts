@@ -23,6 +23,12 @@ import {
 } from './settings';
 
 export const SETTINGS_KEY = 'settings';
+/**
+ * The reading speed has its own key. The player writes only this key and the
+ * options page only `settings`, so a save in one can't undo a save in the
+ * other.
+ */
+export const SPEED_KEY = 'speed';
 export const API_KEYS_KEY = 'apiKeys';
 
 /** The parts of `browser.storage.local` this module uses. */
@@ -37,18 +43,23 @@ function local(): LocalArea {
 }
 
 export async function loadSettings(area: LocalArea = local()): Promise<Settings> {
-  const stored = await area.get(SETTINGS_KEY);
-  return stored[SETTINGS_KEY] === undefined ? structuredClone(DEFAULT_SETTINGS) : parseSettings(stored[SETTINGS_KEY]);
+  const stored = await area.get([SETTINGS_KEY, SPEED_KEY]);
+  const base = stored[SETTINGS_KEY] === undefined ? DEFAULT_SETTINGS : stored[SETTINGS_KEY];
+  return parseSettings({ ...(base as object), speed: stored[SPEED_KEY] });
 }
 
 /**
  * Merges `changes` into the stored settings, validates the result, stores it
- * and returns it. Callers pass only the fields they own: the options page
- * doesn't touch the speed the player saved, and the player saves only speed.
+ * and returns it. A speed goes to its own key; the other fields to
+ * `settings`, which is written only when one of them changes.
  */
 export async function saveSettings(changes: SettingsChanges, area: LocalArea = local()): Promise<Settings> {
   const clean = parseSettings({ ...(await loadSettings(area)), ...changes });
-  await area.set({ [SETTINGS_KEY]: clean });
+  const { speed, ...rest } = clean;
+  const items: Record<string, unknown> = {};
+  if ('speed' in changes) items[SPEED_KEY] = speed;
+  if (Object.keys(changes).some((key) => key !== 'speed')) items[SETTINGS_KEY] = rest;
+  if (Object.keys(items).length > 0) await area.set(items);
   return clean;
 }
 
@@ -96,7 +107,7 @@ export interface SettingsChange {
 export function watchSettings(onChange: (change: SettingsChange) => void): () => void {
   const listener = (changes: Record<string, unknown>, areaName: string) => {
     if (areaName !== 'local') return;
-    const change = { settings: SETTINGS_KEY in changes, keys: API_KEYS_KEY in changes };
+    const change = { settings: SETTINGS_KEY in changes || SPEED_KEY in changes, keys: API_KEYS_KEY in changes };
     if (change.settings || change.keys) onChange(change);
   };
   browser.storage.onChanged.addListener(listener);

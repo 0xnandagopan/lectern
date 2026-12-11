@@ -7,7 +7,7 @@ import { startElevenLabsMock, type ElevenLabsMock } from './support/elevenlabs-m
 import { startFixtureServer, type FixtureServer } from './support/fixture-server';
 import { CHROME_E2E_BUILD, FIREFOX_E2E_BUILD, FIXTURES_DIR } from './support/paths';
 import { attr, clickInFrame, command, contentProbe, frameProbe, openConnected, waitForAttr } from './support/player';
-import { PLAYER, storageGet, storageSet, type ExtensionGlobal } from './support/storage';
+import { PLAYER, storageGet, storageSet, storageUpdate, type ExtensionGlobal } from './support/storage';
 
 const BUILDS: Record<BrowserName, string> = {
   chromium: CHROME_E2E_BUILD,
@@ -175,6 +175,29 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s settings and providers',
     await page.waitForSelector(`html[${ATTR.sentence}="0"], html[${ATTR.error}]`, 15_000);
     expect((await provider(page)).provider).toBe('elevenlabs');
     expect(mock.requests.some((r) => r.method === 'POST' && r.key === FAKE_KEY)).toBe(true);
+  });
+
+  it('uses a new ElevenLabs model saved while reading on the next Play', async () => {
+    const page = await pageWithStorage({ settings: ELEVENLABS_SETTINGS, apiKeys: { elevenlabs: FAKE_KEY } });
+    await pressPlay(page);
+    await page.waitForSelector(`html[${ATTR.sentence}="0"], html[${ATTR.error}]`, 15_000);
+    // Headless Firefox may have failed or finished already (no audio sink).
+    if ((await attr(page, ATTR.state)) === 'playing') {
+      await clickInFrame(page, 'play');
+      await waitForAttr(page, ATTR.state, 'paused');
+    }
+    expect(mock.requests.filter((r) => r.method === 'POST').every((r) => r.modelId === 'eleven_v4_turbo')).toBe(true);
+
+    // Only the settings change, as when the options page saves a model.
+    await storageUpdate(page, {
+      settings: { ...ELEVENLABS_SETTINGS, elevenlabs: { ...ELEVENLABS_SETTINGS.elevenlabs, modelId: 'eleven_flash_v2_5' } },
+    });
+    // The frame reads the change before Play does.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await clickInFrame(page, 'play');
+    await expect
+      .poll(() => mock.requests.some((r) => r.method === 'POST' && r.modelId === 'eleven_flash_v2_5'), { timeout: 10_000 })
+      .toBe(true);
   });
 
   it('pauses on a rejected key and offers the browser voice', async () => {

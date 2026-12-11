@@ -210,7 +210,11 @@ new ResizeObserver(() => syncFrame()).observe(bubble);
 /** The voice for the next speaker. The browser voice when the user chose it in an alert. */
 let useBrowserVoice = false;
 
+/** The voice settings the current speaker was built from. */
+let builtVoice = '';
+
 function innerSpeaker(options: LoadOptions): { speaker: SentenceSpeaker | null; choice: VoiceChoice | null } {
+  builtVoice = voiceSignature();
   if (options.driver === 'timer') {
     return {
       speaker: new TimerSpeaker({
@@ -415,10 +419,11 @@ acceptConnection(window, (port) => {
   const applySettingsChanges = async () => {
     await Promise.all([settingsReady, trustReady, speedSaves]);
     if (!settingsChanged) return;
-    const before = voiceSignature();
     await refreshSettings();
     updateSpeed();
-    const voiceChanged = keysChanged || voiceSignature() !== before;
+    // Compare with the speaker's own settings: the watcher may have read the
+    // new settings already.
+    const voiceChanged = keysChanged || voiceSignature() !== builtVoice;
     keysChanged = false;
     // A new speed alone keeps the speaker, its fetched audio and a fallback
     // the user picked. New voice settings replace that fallback.

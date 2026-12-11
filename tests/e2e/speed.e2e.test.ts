@@ -148,7 +148,7 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s reading speed', (browser
     expect(chosen.menu).toBeNull();
     expect(chosen.speedLabel).toBe('2x');
     await expect.poll(async () => (await playerRect(page)).slice(2), { timeout: 3_000 }).toEqual([185, 80]);
-    await expect.poll(async () => ((await storageGet(page)).settings as { speed?: number })?.speed).toBe(2);
+    await expect.poll(async () => (await storageGet(page)).speed).toBe(2);
 
     // Pointer away: the bar collapses again.
     await page.move(5, 5);
@@ -175,7 +175,7 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s reading speed', (browser
   });
 
   it('plays ElevenLabs audio at the chosen rate with pitch preserved, and changes it live', async () => {
-    const page = await pageWithStorage({ settings: { ...ELEVENLABS, speed: 2 }, apiKeys: { elevenlabs: FAKE_KEY } });
+    const page = await pageWithStorage({ settings: ELEVENLABS, speed: 2, apiKeys: { elevenlabs: FAKE_KEY } });
     expect((await layout(page)).speedLabel).toBe('2x');
     await pressPlay(page);
     await page.waitForSelector(`html[${ATTR.sentence}="0"], html[${ATTR.error}]`, 15_000);
@@ -199,7 +199,7 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s reading speed', (browser
   });
 
   it('disables speeds the browser voice cannot play and reads a saved 0.25x at 0.5x', async () => {
-    const page = await pageWithStorage({ settings: { speed: 0.25 } });
+    const page = await pageWithStorage({ speed: 0.25 });
     const view = await layout(page);
     const items = view.menuItems as MenuItemView[];
     findings.browserVoiceMenu = { speedLabel: view.speedLabel, speedTitle: view.speedTitle, items };
@@ -214,10 +214,10 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s reading speed', (browser
     await pickSpeed(page, 0.25);
     expect((await layout(page)).speedLabel).toBe('0.5x');
     await sleep(300);
-    expect(((await storageGet(page)).settings as { speed: number }).speed).toBe(0.25);
+    expect((await storageGet(page)).speed).toBe(0.25);
 
     // ElevenLabs plays 0.25x, so the same saved choice applies there as is.
-    const eleven = await pageWithStorage({ settings: { ...ELEVENLABS, speed: 0.25 }, apiKeys: { elevenlabs: FAKE_KEY } });
+    const eleven = await pageWithStorage({ settings: ELEVENLABS, speed: 0.25, apiKeys: { elevenlabs: FAKE_KEY } });
     const elevenView = await layout(eleven);
     expect(elevenView.speedLabel).toBe('0.25x');
     expect((elevenView.menuItems as MenuItemView[]).some((i) => i.disabled)).toBe(false);

@@ -23,6 +23,20 @@ export async function storageSet(page: TestPage, items: Record<string, unknown>)
   );
 }
 
+/** Writes `items` into `storage.local` and leaves the other keys alone. */
+export async function storageUpdate(page: TestPage, items: Record<string, unknown>): Promise<void> {
+  await page.evaluateInFrame(
+    PLAYER,
+    async (json) => {
+      const api =
+        (globalThis as { browser?: ExtensionGlobal }).browser ??
+        (globalThis as unknown as { chrome: ExtensionGlobal }).chrome;
+      await api.storage.local.set(JSON.parse(json) as object);
+    },
+    JSON.stringify(items),
+  );
+}
+
 /** Everything in `storage.local`, read inside the frame whose URL contains `frameUrl`. */
 export async function storageGet(page: TestPage, frameUrl = PLAYER): Promise<Record<string, unknown>> {
   return JSON.parse(
