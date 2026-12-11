@@ -121,6 +121,24 @@ describe('GroupSpeaker playback', () => {
     expect(synth.calls.map((c) => c.text)).toEqual(['Aa.', 'Bb.', 'Cc.']);
   });
 
+  it('fetches two groups ahead with lookahead 2, and keeps both through pruning', async () => {
+    const sentences = ['Aa.', 'Bb.', 'Cc.', 'Dd.', 'Ee.'];
+    const { synth, audios, engine } = setup(sentences, { maxChars: 0, lookahead: 2 });
+    engine.play();
+    expect(synth.calls.map((c) => c.text)).toEqual(['Aa.', 'Bb.', 'Cc.']);
+    synth.answer(0);
+    await flush();
+    // Sentence 0 plays while 1 and 2 are still being made: neither is aborted.
+    expect(synth.calls.slice(1).map((c) => c.signal.aborted)).toEqual([false, false]);
+    synth.answer(1);
+    synth.answer(2);
+    await flush();
+    audios[0]!.finish();
+    await flush();
+    expect(synth.calls.map((c) => c.text)).toEqual(['Aa.', 'Bb.', 'Cc.', 'Dd.']);
+    expect(audios[1]!.playCalls).toBe(1);
+  });
+
   it('waits for the duration when the provider gave no timings', async () => {
     const { synth, audios, engine, events } = setup(['One.', 'Two.']);
     engine.play();

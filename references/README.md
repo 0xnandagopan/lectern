@@ -8,6 +8,7 @@ Planning and spec documents for Lectern. Read them in this order:
 | 2 | [tts-providers.md](tts-providers.md) | AI voice provider comparison, recommendation, and the `TTSProvider` adapter contract |
 | 3 | [architecture.md](architecture.md) | Technical design for one MV3 codebase targeting Chrome + Firefox: extraction, segmentation, audio, word-sync engine, storage, permissions |
 | 4 | [roadmap.md](roadmap.md) | Milestones M0–M4 (M4 = deferred cost/usage), MVP cut line, later work, open questions |
+| 5 | [local-voice.md](local-voice.md) | The built-in offline voice: candidate engines (including the GPL-dependent ones), licences, measured size, speed and quality, and why Supertonic 2 |
 
 **Status:** Draft v0.3 · **Last updated:** 2026-12-08
 
@@ -32,3 +33,4 @@ Planning and spec documents for Lectern. Read them in this order:
 | License | PolyForm Noncommercial 1.0.0: free to use, fork and change for noncommercial purposes; commercial use needs the maintainer's permission | 2026-12-09 |
 | Firefox add-on id | `lectern@0xnandagopan.github.io` (permanent once uploaded to AMO) | 2026-12-09 |
 | Default ElevenLabs model | `eleven_v4_turbo` (half-rate billing, reads audio tags, fast first audio; no speed setting, so playback rate handles speed) | 2026-12-09 |
+| Built-in offline voice | Supertonic 2 (MIT code, OpenRAIL-M weights), compact 73 MB int8 download from Hugging Face after the user agrees; no GPL front end. See [local-voice.md](local-voice.md) | 2026-12-11 |

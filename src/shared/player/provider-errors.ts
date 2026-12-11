@@ -5,6 +5,7 @@
  */
 import { MissingKeyError } from '../providers/elevenlabs/adapter';
 import { ElevenLabsError } from '../providers/elevenlabs/api';
+import { LocalVoiceError } from '../providers/local/errors';
 import type { SpeakerErrorCode } from './speakers';
 
 export interface ProviderFailure {
@@ -24,6 +25,10 @@ export function isAbortError(error: unknown): boolean {
 /** Null for an abort, which is a cancel rather than a failure. */
 export function classifyProviderError(error: unknown): ProviderFailure | null {
   if (isAbortError(error)) return null;
+  if (error instanceof LocalVoiceError) {
+    // A missing model can't fix itself by retrying; neither can the rest.
+    return { code: 'provider-error', message: error.message, retryable: false };
+  }
   if (error instanceof MissingKeyError) {
     return { code: 'provider-key-missing', message: 'No ElevenLabs key is saved.', retryable: false };
   }

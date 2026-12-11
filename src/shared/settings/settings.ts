@@ -7,10 +7,11 @@
  * (architecture.md §6).
  */
 import { DEFAULT_MODEL_ID } from '../providers/elevenlabs/adapter';
+import { DEFAULT_LOCAL_VOICE_ID, LOCAL_VOICES } from '../providers/local/catalog';
 
 export const SETTINGS_VERSION = 1;
 
-export const PROVIDER_IDS = ['webspeech', 'elevenlabs'] as const;
+export const PROVIDER_IDS = ['webspeech', 'elevenlabs', 'local'] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 /** Providers that need an API key. */
@@ -37,6 +38,10 @@ export interface Settings {
   };
   /** Playback rate for every provider. */
   speed: Speed;
+  /** The built-in voice. Whether its model is downloaded lives in the install record (model-store.ts). */
+  local: {
+    voiceId: string;
+  };
 }
 
 /** Fields a caller may save. The store merges them into what is stored. */
@@ -48,6 +53,7 @@ export const DEFAULT_SETTINGS: Settings = {
   elevenlabs: { voiceId: DEFAULT_ELEVENLABS_VOICE_ID, modelId: DEFAULT_MODEL_ID },
   webspeech: { voiceURI: null },
   speed: DEFAULT_SPEED,
+  local: { voiceId: DEFAULT_LOCAL_VOICE_ID },
 };
 
 /** Voice and model ids go into request URLs and bodies; keep them plain. */
@@ -88,6 +94,7 @@ export function parseSettings(raw: unknown): Settings {
   const m = asObject(raw);
   const el = asObject(m.elevenlabs);
   const ws = asObject(m.webspeech);
+  const lv = asObject(m.local);
   const voiceURI = ws.voiceURI;
   return {
     version: SETTINGS_VERSION,
@@ -103,6 +110,9 @@ export function parseSettings(raw: unknown): Settings {
           : null,
     },
     speed: isSpeed(m.speed) ? m.speed : DEFAULT_SPEED,
+    local: {
+      voiceId: LOCAL_VOICES.some((v) => v.id === lv.voiceId) ? (lv.voiceId as string) : DEFAULT_SETTINGS.local.voiceId,
+    },
   };
 }
 

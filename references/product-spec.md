@@ -181,7 +181,8 @@ Voice picker → select → the current sentence restarts in the new voice. Alre
 ## 9. Privacy and security
 
 - **Keys** are stored only in `browser.storage.local`. They are never synced, logged, or sent anywhere except the provider's own API host.
-- **Content:** article text is sent only to the TTS provider the user selected, and only while playing. With the Web Speech fallback, nothing leaves the machine unless the OS voice itself is a network voice. The options page will say this.
+- **Content:** article text is sent only to the TTS provider the user selected, and only while playing. With the Web Speech fallback, nothing leaves the machine unless the OS voice itself is a network voice. With the built-in voice, nothing leaves the machine at all. The options page says this.
+- **Built-in voice download:** the model comes from `huggingface.co` and its CDN, once, after the user ticks the licence box and clicks Download. Hugging Face sees the user's IP address. The options page names the host before the download and offers "Delete downloaded voice".
 - **No telemetry** by default. An optional, local-only stats view (articles finished, characters used).
 - **Permissions are kept minimal:** `activeTab`, `scripting`, `storage`, `contextMenus`, plus optional host permissions per provider, requested when the user enables that provider (see [architecture.md §8](architecture.md#8-permissions)).
 - The **store listings** (Chrome Web Store data disclosure, AMO data-collection consent) will state clearly that page text is sent to the third-party provider the user chose.

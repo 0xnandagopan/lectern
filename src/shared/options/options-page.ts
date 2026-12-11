@@ -9,6 +9,7 @@
 import { DEFAULT_MODEL_ID } from '../providers/elevenlabs/adapter';
 import type { TTSModel, TTSProvider, Voice } from '../providers/types';
 import { classifyProviderError } from '../player/provider-errors';
+import { mountLocalVoiceSection, type LocalVoiceDeps } from './local-voice-section';
 import {
   DEFAULT_ELEVENLABS_VOICE_ID,
   isProviderId,
@@ -35,6 +36,7 @@ export interface OptionsDeps {
   createAudio(): { src: string; play(): Promise<void>; pause(): void };
   createObjectURL(blob: Blob): string;
   revokeObjectURL(url: string): void;
+  local: LocalVoiceDeps;
 }
 
 export const SAMPLE_TEXT = 'Hello. This is how Lectern will read articles to you.';
@@ -97,6 +99,25 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
   let hasSavedKey = false;
   let savedKey: string | null = null;
   let sample: { audio: ReturnType<OptionsDeps['createAudio']>; url: string } | null = null;
+
+  const local = mountLocalVoiceSection(doc, deps.local, deps, {
+    sampleText: SAMPLE_TEXT,
+    stopOtherSamples: () => stopSample(),
+    onDeleted: async () => {
+      // An unsaved "Built-in voice" choice can't be saved any more.
+      if (selectedProvider() === 'local') {
+        for (const radio of form.querySelectorAll<HTMLInputElement>('input[name="provider"]')) {
+          radio.checked = radio.value === 'webspeech';
+        }
+      }
+      // Another options tab may have saved since this one loaded, so change
+      // only the provider, and only if it is still the built-in voice.
+      const current = await deps.loadSettings();
+      if (current.provider !== 'local') return null;
+      saved = await deps.saveSettings({ provider: 'webspeech' });
+      return 'Deleted the downloaded voice. Lectern uses the browser voice now.';
+    },
+  });
 
   const typedKey = () => keyInput.value.trim();
   /** The key requests use: the one being typed, else the saved one. */
@@ -175,6 +196,8 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
 
   const ready = (async () => {
     saved = await deps.loadSettings();
+    local.setVoiceId(saved.local.voiceId);
+    await local.ready;
     hasSavedKey = (await deps.getApiKey()) !== null;
     for (const radio of form.querySelectorAll<HTMLInputElement>('input[name="provider"]')) {
       radio.checked = radio.value === saved.provider;
@@ -231,7 +254,7 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
 
   /** The ElevenLabs sample request in flight, so a second click or the other Test button can cancel it. */
   let sampleRequest: AbortController | null = null;
-  const stopSample = () => {
+  function stopSample(): void {
     sampleRequest?.abort();
     sampleRequest = null;
     deps.speech?.cancel();
@@ -239,12 +262,13 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
     sample.audio.pause();
     deps.revokeObjectURL(sample.url);
     sample = null;
-  };
+  }
 
   testElevenLabs.addEventListener(
     'click',
     withElevenLabs(catalogStatus, async () => {
       stopSample();
+      local.stopSample();
       const request = new AbortController();
       sampleRequest = request;
       say(catalogStatus, 'Making a short sample…');
@@ -283,6 +307,7 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
       return;
     }
     stopSample();
+    local.stopSample();
     const utterance = new deps.Utterance(SAMPLE_TEXT);
     const voice = deps.speech.getVoices().find((v) => v.voiceURI === webspeechVoice.value);
     if (voice) {
@@ -323,6 +348,11 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
       say(saveStatus, 'Add your ElevenLabs API key first, or choose the browser voice.', 'error');
       return;
     }
+    // Another tab may have downloaded or deleted the voice since this page loaded.
+    if (chosen === 'local' && !(await local.refresh())) {
+      say(saveStatus, 'Download the built-in voice first, or choose another voice.', 'error');
+      return;
+    }
     if (!(await permission)) {
       say(saveStatus, `${PERMISSION_DENIED} Settings were not saved.`, 'error');
       return;
@@ -338,6 +368,7 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
         provider: chosen,
         elevenlabs: { voiceId: voiceSelect.value, modelId: modelSelect.value },
         webspeech: { voiceURI: webspeechVoice.value || null },
+        local: { voiceId: local.voiceId() },
       });
       say(saveStatus, 'Saved. Lectern uses these settings from the next Play.', 'ok');
     } catch (error) {

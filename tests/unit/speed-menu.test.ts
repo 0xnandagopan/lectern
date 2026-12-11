@@ -27,6 +27,9 @@ describe('menuKeyAction', () => {
 describe('speeds per voice', () => {
   it('leaves 0.25x out for the browser voice only', () => {
     expect(SUPPORTED_SPEEDS.elevenlabs).toEqual(SPEEDS);
+    // The built-in voice plays through the same audio element, measured at every speed.
+    expect(SUPPORTED_SPEEDS.local).toEqual(SPEEDS);
+    expect(unsupportedReason(0.25, 'local')).toBe("0.25x isn't available with the built-in voice.");
     expect(SUPPORTED_SPEEDS.timer).toEqual(SPEEDS);
     expect(SUPPORTED_SPEEDS.webspeech).toEqual([0.5, 1, 1.25, 1.5, 2]);
   });
