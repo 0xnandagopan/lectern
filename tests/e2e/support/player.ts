@@ -70,18 +70,68 @@ export async function playerRect(page: TestPage): Promise<Rect> {
 }
 
 /**
+ * Page coordinates of the middle of the rect `pick` chooses from the frame's
+ * layout. The frame grows for its menu after the host gets a resize message,
+ * so this probes again until the layout was taken at the host's current size.
+ * It also wants the same host rect twice, 150ms apart: headless Chromium can
+ * route a click into a frame that just moved as if it were still at its old
+ * place.
+ */
+async function locate(page: TestPage, pick: (layout: Record<string, unknown>) => Rect): Promise<[number, number]> {
+  const deadline = Date.now() + 3_000;
+  let previous = '';
+  for (;;) {
+    const layout = await frameProbe(page, 'layout');
+    const host = await playerRect(page);
+    const [left, top, width, height] = host;
+    const [frameWidth, frameHeight] = layout.frame as [number, number];
+    const settled = frameWidth === width && frameHeight === height;
+    if ((settled && previous === host.join()) || Date.now() > deadline) {
+      const [x, y, w, h] = pick(layout);
+      return [left + x + w / 2, top + y + h / 2];
+    }
+    previous = settled ? host.join() : '';
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+}
+
+/**
  * Clicks the middle of an element inside the player frame with a real mouse
  * click, which gives the frame a user gesture. The frame reports where its
- * elements are through the `layout` probe.
+ * elements are through the `layout` probe. `blank` is a spot in the bar with
+ * no control on it.
  */
 export async function clickInFrame(
   page: TestPage,
-  element: 'play' | 'stop' | 'label' | 'settings' | 'fallback',
+  element: 'play' | 'speed' | 'settings' | 'fallback' | 'blank',
 ): Promise<void> {
-  const layout = await frameProbe(page, 'layout');
-  const [x, y, w, h] = layout[element] as Rect;
-  const [left, top] = await playerRect(page);
-  await page.click(left + x + w / 2, top + y + h / 2);
+  const [x, y] = await locate(page, (layout) => layout[element] as Rect);
+  await page.click(x, y);
+}
+
+/** Moves the mouse onto an element inside the player frame. */
+export async function hoverInFrame(page: TestPage, element: 'play' | 'speed' | 'settings'): Promise<void> {
+  const [x, y] = await locate(page, (layout) => layout[element] as Rect);
+  await page.move(x, y);
+}
+
+export interface MenuItemView {
+  speed: number;
+  checked: boolean;
+  disabled: boolean;
+  title: string;
+  rect: Rect;
+}
+
+/** Opens the speed menu if needed and clicks the item for `speed`. */
+export async function chooseSpeed(page: TestPage, speed: number): Promise<void> {
+  if (!(await frameProbe(page, 'layout')).menu) await clickInFrame(page, 'speed');
+  const [x, y] = await locate(page, (layout) => {
+    const item = (layout.menuItems as MenuItemView[]).find((i) => i.speed === speed);
+    if (!item) throw new Error(`no menu item for ${speed}`);
+    return item.rect;
+  });
+  await page.click(x, y);
 }
 
 export async function openConnected(page: TestPage, url: string): Promise<void> {

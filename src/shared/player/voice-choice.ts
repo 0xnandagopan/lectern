@@ -100,6 +100,10 @@ export class SwitchableSpeaker implements SentenceSpeaker {
     else this.#inner.cancel();
   }
 
+  setRate(rate: number): void {
+    this.#inner.setRate?.(rate);
+  }
+
   dispose(): void {
     this.#inner.cancel();
     this.#inner.dispose?.();

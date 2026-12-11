@@ -155,3 +155,27 @@ No key was available. From the [SSE](https://docs.cartesia.ai/api-reference/tts/
 - Timing: set `add_timestamps: true`. SSE and WebSocket send `type: "timestamps"` events with `word_timestamps: { words, start, end }` (seconds). `use_normalized_timestamps` picks normalized or original words.
 - Output: SSE and WebSocket return only raw PCM (`pcm_f32le`, `pcm_s16le`, μ-law, A-law), so the player needs the WAV wrapper.
 - Usage: `GET /balance` returns `remaining_credits`, but only with an admin key (`sk_car_admin_…`). Lectern shouldn't ask users for one, so Cartesia gets no remaining-quota display.
+
+## M1. Reading speed per voice
+
+The player offers 0.25x, 0.5x, 1x, 1.25x, 1.5x and 2x. [`speeds.ts`](../src/shared/player/speeds.ts) lists the speeds each voice can play. The menu disables the others, with a title that gives the reason. A saved speed that the current voice can't play is read at the nearest one it can, and the saved choice stays for voices that support it.
+
+**ElevenLabs** plays through `HTMLAudioElement.playbackRate` with `preservesPitch`, not the API's own `speed` setting, which covers only 0.7 to 1.2. The `rates` probe in [`probes.ts`](../src/shared/player/probes.ts) plays a 440 Hz tone through the same kind of element at each speed and reads it with a Web Audio analyser. Results from `tests/e2e/speed.e2e.test.ts` on 2026-12-11, headless, same browsers as above:
+
+| Rate | Chromium: pitch, silent frames, clock speed | Firefox: clock speed |
+|---|---|---|
+| 0.25 | 441 Hz, 0 of 16, 0.22 | 0.26 |
+| 0.5 | 441 Hz, 0 of 16, 0.48 | 0.53 |
+| 1 | 441 Hz, 0 of 16, 1.01 | 0.99 |
+| 1.25 | 441 Hz, 0 of 16, 1.23 | 1.24 |
+| 1.5 | 441 Hz, 0 of 16, 1.48 | 1.51 |
+| 2 | 441 Hz, 0 of 16, 1.99 | 1.98 |
+| 2, `preservesPitch` off (control) | 877 Hz | 2.01 |
+
+- Chromium keeps the pitch and the level at every speed, and the control shows the probe would catch a pitch shift. Chrome stopped muting extreme rates in Chrome 64.
+- Headless Firefox hands Web Audio silence even at 1x, because it has no audio sink, so only its clock could be measured. Firefox mutes only outside 1/t to t, where t is the `media.audio.playbackrate.muting_threshold` pref (4), so 0.25 is inside. Headed Firefox still needs a listen at 0.25x and 2x.
+- No speed was excluded. With the ElevenLabs mock, the test reads `playbackRate` 2 and `preservesPitch` on every audio element at 2x in both browsers, and 1.25 after a change mid-sentence.
+
+**Web Speech** sets `utterance.rate`, and engines clamp it. Chrome on Linux clamps to 0.334 to 3 before speech-dispatcher (`content/browser/speech/tts_linux.cc`). Firefox on Linux clamps to 0.5 to 2.5 (`SpeechDispatcherService.cpp`, bug 1254738). 0.25x would quietly play at 0.33x or 0.5x, so the browser voice offers 0.5x to 2x. The Windows and macOS engines were not checked. An utterance keeps the rate it was queued with, so a change mid-sentence cancels it and speaks the rest of the sentence from the current word. Resuming after a pause restarts the sentence, as before.
+
+**Timer** (the silent test driver) paces any rate. At 2x, sentences 1 to 4 took 1370 ms against 2737 ms at 1x in Chromium, and 1376 against 2741 ms in Firefox.

@@ -5,115 +5,345 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Lectern player</title>
     <style>
+      /*
+       * The player design (Figma "lectern-player"): white controls with no
+       * background of their own, at the bottom right of the frame. The frame
+       * is transparent. Its host in the page draws a dark backdrop behind the
+       * bar so the white controls stay legible on light pages (frame-host.ts).
+       */
       :root {
-        color-scheme: light dark;
-        --bg: #fdfaf3;
-        --fg: #222;
-        --muted: #6b6b6b;
-        --accent: #b7791f;
-        --button: #fff;
-        --border: #e2dccd;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #23211d;
-          --fg: #eee;
-          --muted: #a8a29a;
-          --accent: #f6c453;
-          --button: #2f2c27;
-          --border: #4a453c;
-        }
+        /* Must match the iframe element's color-scheme, or the browser paints an opaque canvas. */
+        color-scheme: normal;
+        /* Figma "GENTLE" and "QUICK" easings, approximated as curves. */
+        --gentle: cubic-bezier(0.22, 1, 0.36, 1);
+        --quick: cubic-bezier(0.3, 1.3, 0.6, 1);
+        /*
+         * Opaque: inside this transparent frame, Firefox draws a translucent
+         * background much lighter than Chrome does, and page text shows
+         * through. So the design's 12px backdrop blur is left out.
+         */
+        --panel: #141414;
       }
       html,
       body {
         margin: 0;
         height: 100%;
-        background: var(--bg);
-        color: var(--fg);
-        font: 13px/1.3 system-ui, sans-serif;
-      }
-      #player {
-        box-sizing: border-box;
-        height: 100%;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 0 12px;
-        border: 1px solid var(--border);
-        border-radius: 12px;
-      }
-      #label {
-        flex: 1;
-        min-width: 0;
-      }
-      #label strong {
-        display: block;
-        color: var(--accent);
-        white-space: nowrap;
         overflow: hidden;
-        text-overflow: ellipsis;
+        background: transparent;
+        color: #fff;
+        font-family: 'Instrument Sans Variable', system-ui, sans-serif;
       }
-      #provider {
-        font-weight: normal;
-        color: var(--muted);
-      }
-      #provider:not(:empty)::before {
-        content: '· ';
-      }
-      #status {
-        display: block;
-        color: var(--muted);
-        white-space: nowrap;
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        border: 0;
         overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      #player[data-alert] #label strong {
-        display: none;
-      }
-      #player[data-alert] #status {
-        display: -webkit-box;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 3;
-        white-space: normal;
-        color: var(--fg);
+        clip-path: inset(50%);
+        white-space: nowrap;
       }
       button {
-        min-width: 40px;
-        height: 40px;
-        border-radius: 20px;
-        border: 1px solid var(--border);
-        background: var(--button);
-        color: var(--fg);
+        appearance: none;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
         font: inherit;
         cursor: pointer;
       }
       button:disabled {
-        opacity: 0.5;
         cursor: default;
       }
-      button:focus-visible {
-        outline: 2px solid var(--accent);
+      :focus-visible {
+        outline: 2px solid #fff;
         outline-offset: 2px;
       }
-      #settings {
-        font-size: 18px;
-        line-height: 1;
+      #player {
+        position: fixed;
+        inset: 0;
       }
-      button[hidden] {
+
+      /* The bar: 185 x 80, anchored at the bottom right of the frame. */
+      #bar {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 185px;
+        height: 80px;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      #play {
+        position: absolute;
+        left: calc(50% + 0.5px);
+        top: 8px;
+        width: 64px;
+        height: 64px;
+        transform: translateX(-50%);
+        border-radius: 50%;
+      }
+      #play:disabled .icon {
+        opacity: 0.5;
+      }
+      #play .icon,
+      .glow {
+        position: absolute;
+        left: 10px;
+        top: 10px;
+        width: 44px;
+        height: 44px;
+      }
+      .pause-icon,
+      #player[data-state='playing'] .play-icon {
         display: none;
+      }
+      #player[data-state='playing'] .pause-icon {
+        display: block;
+      }
+      /*
+       * The halo: two blurred copies of the glow image behind the icon,
+       * turning once every 9 s (six 60° steps of 1.5 s in Figma). It shows
+       * only while reading. Pausing freezes the turn rather than restarting
+       * it, so Play continues from the same angle.
+       */
+      .glow {
+        visibility: hidden;
+        animation: halo 9s linear infinite paused;
+      }
+      .glow img {
+        position: absolute;
+        inset: 0;
+        width: 44px;
+        height: 44px;
+        border-radius: 44px;
+        object-fit: cover;
+        filter: blur(8px);
+      }
+      #player[data-state='playing'] .glow {
+        visibility: visible;
+        animation-play-state: running;
+      }
+      @keyframes halo {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      /* Side controls: hidden while collapsed, faded in when the bar expands. */
+      #speed,
+      #settings {
+        position: absolute;
+        opacity: 0;
+        transition: opacity 1.02s var(--gentle);
+      }
+      #player[data-expanded] #speed,
+      #player[data-expanded] #settings {
+        opacity: 1;
+      }
+      #speed {
+        left: 14px;
+        top: 32.5px;
+        height: 15px;
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 15px;
+        letter-spacing: 1.96px;
+        white-space: nowrap;
+      }
+      /* A larger hit area than the 29 x 15 label. */
+      #speed::after {
+        content: '';
+        position: absolute;
+        inset: -8px -6px;
+      }
+      #settings {
+        left: 147px;
+        top: 28px;
+        width: 24px;
+        height: 24px;
+      }
+      .gear {
+        position: absolute;
+        inset: 0;
+        transition:
+          opacity 0.74s var(--quick),
+          transform 0.74s var(--quick);
+      }
+      .gear-tap {
+        opacity: 0;
+        transform: rotate(-30deg);
+      }
+      #settings[data-tapped] .gear-default {
+        opacity: 0;
+        transform: rotate(30deg);
+      }
+      #settings[data-tapped] .gear-tap {
+        opacity: 1;
+        transform: none;
+      }
+
+      /* Speed menu: 91 x 156, at (-32, -141) from the speed button's top left. */
+      #menu {
+        position: absolute;
+        right: 112px;
+        bottom: 32.5px;
+        box-sizing: border-box;
+        width: 91px;
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        border-radius: 4px;
+        /* The design's gradient, over a dark base so it reads on light pages too. */
+        background-color: var(--panel);
+        background-image: linear-gradient(to bottom, #ffffff1a 45.513%, #9999991a 133.97%);
+      }
+      #menu[hidden] {
+        display: none;
+      }
+      #menu [role='menuitemradio'] {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 15px;
+        letter-spacing: 1.68px;
+        border-radius: 2px;
+        cursor: pointer;
+        outline-offset: 1px;
+      }
+      /* Rows touch, so the gaps between them still count as a hit. */
+      #menu [role='menuitemradio']::before {
+        content: '';
+        position: absolute;
+        inset: -4.5px -6px;
+      }
+      #menu [role='menuitemradio']:hover:not([aria-disabled='true']) {
+        background: rgba(255, 255, 255, 0.08);
+      }
+      #menu [aria-checked='true'] {
+        font-weight: 700;
+      }
+      #menu [role='menuitemradio'] img {
+        display: none;
+      }
+      #menu [aria-checked='true'] img {
+        display: block;
+      }
+      #menu [aria-disabled='true'] {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      /* Messages and errors: a small bubble above the bar. */
+      #bubble {
+        position: absolute;
+        right: 0;
+        bottom: 88px;
+        box-sizing: border-box;
+        width: 185px;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+        border-radius: 8px;
+        background: var(--panel);
+        font-size: 12px;
+        line-height: 16px;
+      }
+      #bubble[hidden] {
+        display: none;
+      }
+      #message {
+        margin: 0;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 4;
+        overflow: hidden;
+      }
+      #fallback {
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: #fff;
+        color: #111;
+        font-weight: 600;
+        line-height: 16px;
+      }
+      #fallback[hidden] {
+        display: none;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .glow {
+          animation: none;
+        }
+        #speed,
+        #settings,
+        .gear {
+          transition: none;
+        }
       }
     </style>
   </head>
   <body>
-    <main id="player" aria-label="Lectern player">
-      <div id="label">
-        <strong>Lectern <span id="provider"></span></strong>
-        <span id="status" role="status">Connecting…</span>
+    <main id="player" aria-label="Lectern player" data-state="idle">
+      <p id="status" class="sr-only" role="status">Connecting…</p>
+      <span id="provider" class="sr-only"></span>
+      <div id="bubble" hidden>
+        <p id="message"></p>
+        <button id="fallback" type="button" title="Read with the browser voice instead" hidden>Browser voice</button>
       </div>
-      <button id="fallback" type="button" title="Read with the browser voice instead" hidden>Browser voice</button>
-      <button id="play" type="button" disabled>Play</button>
-      <button id="stop" type="button" disabled>Stop</button>
-      <button id="settings" type="button" aria-label="Settings" title="Settings">⚙</button>
+      <div id="bar">
+        <button
+          id="speed"
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-controls="menu"
+          aria-label="Reading speed 1x"
+          title="Reading speed"
+        >
+          1x
+        </button>
+        <button id="play" type="button" aria-label="Play" aria-describedby="provider" title="Play" disabled>
+          <span class="glow" aria-hidden="true">
+            <img src="../../assets/player/glow-color-fr-01.jpg" alt="" />
+            <img src="../../assets/player/glow-color-fr-01.jpg" alt="" />
+          </span>
+          <img class="icon play-icon" src="../../assets/player/play-icon.svg" alt="" width="44" height="44" />
+          <img class="icon pause-icon" src="../../assets/player/pause-icon.svg" alt="" width="44" height="44" />
+        </button>
+        <button id="settings" type="button" aria-label="Settings" title="Settings">
+          <img class="gear gear-default" src="../../assets/player/settings-default.svg" alt="" width="24" height="24" />
+          <img class="gear gear-tap" src="../../assets/player/settings-on-tap.svg" alt="" width="24" height="24" />
+        </button>
+      </div>
+      <div id="menu" role="menu" aria-label="Reading speed" hidden>
+        <div role="menuitemradio" tabindex="-1" data-speed="2" aria-checked="false">
+          <span>2x</span><img src="../../assets/player/speed-check.svg" alt="" width="24" height="24" />
+        </div>
+        <div role="menuitemradio" tabindex="-1" data-speed="1.5" aria-checked="false">
+          <span>1.5x</span><img src="../../assets/player/speed-check.svg" alt="" width="24" height="24" />
+        </div>
+        <div role="menuitemradio" tabindex="-1" data-speed="1.25" aria-checked="false">
+          <span>1.25x</span><img src="../../assets/player/speed-check.svg" alt="" width="24" height="24" />
+        </div>
+        <div role="menuitemradio" tabindex="-1" data-speed="1" aria-checked="false">
+          <span>1x</span><img src="../../assets/player/speed-check.svg" alt="" width="24" height="24" />
+        </div>
+        <div role="menuitemradio" tabindex="-1" data-speed="0.5" aria-checked="false">
+          <span>0.5x</span><img src="../../assets/player/speed-check.svg" alt="" width="24" height="24" />
+        </div>
+        <div role="menuitemradio" tabindex="-1" data-speed="0.25" aria-checked="false">
+          <span>0.25x</span><img src="../../assets/player/speed-check.svg" alt="" width="24" height="24" />
+        </div>
+      </div>
     </main>
     <script type="module" src="./main.ts"></script>
   </body>

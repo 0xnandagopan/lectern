@@ -17,6 +17,9 @@
  *   already fetched stay cached, so resuming or seeking back into them
  *   doesn't synthesize again. `pause` also remembers the audio position, and
  *   the next `speak` of that sentence resumes from it.
+ * - Speed is the audio's `playbackRate`, set on every group's element and
+ *   changed live on all of them. Timings come from `currentTime`, which is
+ *   media time, so the highlight keeps pace at any rate without rescaling.
  */
 import type { TTSProvider, TimingMark } from '../providers/types';
 import { classifyProviderError, type ProviderFailure } from './provider-errors';
@@ -38,6 +41,9 @@ export interface AudioLike {
   readonly duration: number;
   readonly paused: boolean;
   preload: string;
+  playbackRate: number;
+  /** Loading a new `src` resets `playbackRate` to this. */
+  defaultPlaybackRate: number;
   play(): Promise<void>;
   pause(): void;
   load(): void;
@@ -68,6 +74,8 @@ export interface GroupSpeakerOptions {
   retryDelaysMs?: readonly number[];
   /** Fetched groups kept for seeking back, besides the current and next one. */
   cacheSize?: number;
+  /** Playback rate of every group's audio. */
+  rate?: number;
 }
 
 const DEFAULT_TICK_MS = 40;
@@ -135,6 +143,7 @@ export class GroupSpeaker implements SentenceSpeaker {
   #pausedAt: { index: number; time: number } | null = null;
   #timer: ReturnType<typeof setInterval> | undefined;
   #uses = 0;
+  #rate: number;
 
   constructor(options: GroupSpeakerOptions) {
     this.#o = {
@@ -142,8 +151,21 @@ export class GroupSpeaker implements SentenceSpeaker {
       tickMs: DEFAULT_TICK_MS,
       retryDelaysMs: DEFAULT_RETRY_DELAYS_MS,
       cacheSize: DEFAULT_CACHE_SIZE,
+      rate: 1,
       ...options,
     };
+    this.#rate = this.#o.rate;
+  }
+
+  /** Applies at once to the audio playing now and to every fetched group. */
+  setRate(rate: number): void {
+    this.#rate = rate;
+    for (const entry of this.#entries.values()) if (entry.audio) this.#applyRate(entry.audio);
+  }
+
+  #applyRate(audio: AudioLike): void {
+    audio.defaultPlaybackRate = this.#rate;
+    audio.playbackRate = this.#rate;
   }
 
   speak(_text: string, cb: SpeakCallbacks, index?: number): void {
@@ -186,7 +208,7 @@ export class GroupSpeaker implements SentenceSpeaker {
     });
   }
 
-  /** Stop, seek or a new load. Requests in flight are aborted; fetched groups stay cached. */
+  /** A seek or a new load. Requests in flight are aborted; fetched groups stay cached. */
   cancel(): void {
     this.#pausedAt = null;
     this.#halt();
@@ -283,6 +305,7 @@ export class GroupSpeaker implements SentenceSpeaker {
       audio.preload = 'auto';
       entry.url = (this.#o.createObjectURL ?? URL.createObjectURL)(blob);
       audio.src = entry.url;
+      this.#applyRate(audio);
       entry.audio = audio;
       entry.marks = marks;
       if (marks) entry.cues = buildCues(entry.group, this.#o.sentences, marks);
@@ -372,6 +395,7 @@ export class GroupSpeaker implements SentenceSpeaker {
     }
     const cue = this.#cues(entry)?.[index - entry.group.start];
     audio.currentTime = resumeAt ?? cue?.seek ?? 0;
+    this.#applyRate(audio);
     entry.ended = false;
     try {
       await audio.play();

@@ -143,11 +143,49 @@ describe('GroupSpeaker playback', () => {
   });
 });
 
+describe('GroupSpeaker rate', () => {
+  it('plays every group at the rate it was given, after the source resets it', async () => {
+    const { synth, audios, engine } = setup(SENTENCES, { rate: 2 });
+    engine.play();
+    synth.answer(0);
+    synth.answer(1);
+    await flush();
+    expect(audios.map((a) => [a.playbackRate, a.defaultPlaybackRate])).toEqual([
+      [2, 2],
+      [2, 2],
+    ]);
+  });
+
+  it('changes the rate of the playing and the prefetched audio live, and keeps the words in step', async () => {
+    const { synth, audios, speaker, engine, events } = setup();
+    engine.play();
+    synth.answer(0);
+    synth.answer(1);
+    await flush();
+    audios[0]!.advance(0.1);
+    expect(progress(events)).toEqual(['s0', 'w0:0+3']);
+
+    speaker.setRate(1.5);
+    expect(audios.map((a) => [a.playbackRate, a.defaultPlaybackRate])).toEqual([
+      [1.5, 1.5],
+      [1.5, 1.5],
+    ]);
+    // Words follow the media clock, which the rate drives, so the same
+    // currentTime maps to the same word at any rate.
+    audios[0]!.advance(0.45);
+    expect(progress(events).at(-1)).toBe('w0:4+3');
+    audios[0]!.finish();
+    await flush();
+    expect(audios[1]!.playbackRate).toBe(1.5);
+    expect(progress(events)).toContain('s1');
+  });
+});
+
 describe('GroupSpeaker cancel, pause and seek', () => {
-  it('aborts every request in flight on stop, and on load', async () => {
+  it('aborts every request in flight on pause, and on load', async () => {
     const { synth, engine } = setup();
     engine.play();
-    engine.stop();
+    engine.pause();
     expect(synth.calls.map((c) => c.signal.aborted)).toEqual([true, true]);
 
     engine.play();

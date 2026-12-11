@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SAMPLE_TEXT, mountOptionsPage, type OptionsDeps } from '@/shared/options/options-page';
 import { createElevenLabsProvider } from '@/shared/providers/elevenlabs/adapter';
 import type { FetchLike } from '@/shared/providers/elevenlabs/api';
-import { DEFAULT_SETTINGS, type Settings } from '@/shared/settings/settings';
+import { DEFAULT_SETTINGS, type Settings, type SettingsChanges } from '@/shared/settings/settings';
 
 const FAKE_KEY = 'sk_test_fake_0123456789';
 const SAVED_KEY = 'sk_test_saved_9876543210';
@@ -55,7 +55,7 @@ function makeDeps(options: { settings?: Settings; key?: string | null; granted?:
   const api = options.api ?? fakeApi();
   const deps: OptionsDeps = {
     loadSettings: async () => structuredClone(stored.settings),
-    saveSettings: vi.fn(async (s: Settings) => (stored.settings = structuredClone(s))),
+    saveSettings: vi.fn(async (changes: SettingsChanges) => (stored.settings = { ...stored.settings, ...structuredClone(changes) })),
     getApiKey: async () => stored.key,
     setApiKey: vi.fn(async (k: string) => void (stored.key = k)),
     removeApiKey: vi.fn(async () => void (stored.key = null)),
@@ -240,8 +240,8 @@ describe('options page: Save and Remove', () => {
     expect(result).toMatchObject({ askedInSubmit: 1, tone: 'ok' });
     expect(result.status).toMatch(/^Saved\./);
     expect(fixture.deps.setApiKey).toHaveBeenCalledWith(FAKE_KEY);
-    expect(fixture.stored.settings).toEqual({
-      version: 1,
+    // Only the fields the page edits: the speed the player saved stays.
+    expect(fixture.deps.saveSettings).toHaveBeenCalledWith({
       provider: 'elevenlabs',
       elevenlabs: { voiceId: DEFAULT_SETTINGS.elevenlabs.voiceId, modelId: 'eleven_v4_turbo' },
       webspeech: { voiceURI: 'urn:samantha' },

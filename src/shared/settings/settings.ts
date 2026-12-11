@@ -16,6 +16,11 @@ export type ProviderId = (typeof PROVIDER_IDS)[number];
 /** Providers that need an API key. */
 export type KeyedProviderId = Extract<ProviderId, 'elevenlabs'>;
 
+/** Reading speeds the player offers, slowest first. */
+export const SPEEDS = [0.25, 0.5, 1, 1.25, 1.5, 2] as const;
+export type Speed = (typeof SPEEDS)[number];
+export const DEFAULT_SPEED: Speed = 1;
+
 /** George, a premade voice every ElevenLabs account has (spike-findings.md Q6). */
 export const DEFAULT_ELEVENLABS_VOICE_ID = 'JBFqnCBsd6RMkjVDRZzb';
 
@@ -30,13 +35,19 @@ export interface Settings {
     /** `SpeechSynthesisVoice.voiceURI`, or null for the default voice for the page language. */
     voiceURI: string | null;
   };
+  /** Playback rate for every provider. */
+  speed: Speed;
 }
+
+/** Fields a caller may save. The store merges them into what is stored. */
+export type SettingsChanges = Partial<Omit<Settings, 'version'>>;
 
 export const DEFAULT_SETTINGS: Settings = {
   version: SETTINGS_VERSION,
   provider: 'webspeech',
   elevenlabs: { voiceId: DEFAULT_ELEVENLABS_VOICE_ID, modelId: DEFAULT_MODEL_ID },
   webspeech: { voiceURI: null },
+  speed: DEFAULT_SPEED,
 };
 
 /** Voice and model ids go into request URLs and bodies; keep them plain. */
@@ -54,6 +65,15 @@ function asObject(value: unknown): Record<string, unknown> {
 
 export function isProviderId(value: unknown): value is ProviderId {
   return typeof value === 'string' && (PROVIDER_IDS as readonly string[]).includes(value);
+}
+
+export function isSpeed(value: unknown): value is Speed {
+  return (SPEEDS as readonly unknown[]).includes(value);
+}
+
+/** How the player shows a speed: `0.25x`, `1x`, `1.5x`. */
+export function formatSpeed(speed: Speed): string {
+  return `${speed}x`;
 }
 
 export function isPlainId(value: unknown): value is string {
@@ -82,6 +102,7 @@ export function parseSettings(raw: unknown): Settings {
           ? voiceURI
           : null,
     },
+    speed: isSpeed(m.speed) ? m.speed : DEFAULT_SPEED,
   };
 }
 

@@ -27,6 +27,15 @@ export const MAX_SENTENCES = 50_000;
 export const MAX_SENTENCE_LENGTH = 10_000;
 const MAX_TEXT_FIELD = 2_000;
 
+/** The player bar, from the design. The iframe is this size at rest. */
+export const PLAYER_SIZE = { width: 185, height: 80 } as const;
+/**
+ * Largest iframe the frame may ask for, to show the speed menu or a message
+ * above the bar. A transparent iframe still blocks clicks on the page under
+ * it, so the host never grows it past this.
+ */
+export const MAX_FRAME_SIZE = { width: 220, height: 240 } as const;
+
 export interface HelloMessage {
   type: typeof HELLO_TYPE;
   protocol: typeof PROTOCOL_VERSION;
@@ -47,7 +56,7 @@ export interface ConnectMessage {
 export type DriverName = 'webspeech' | 'timer';
 
 /** Spike probes. The frame answers them in e2e builds only. */
-export type ProbeName = 'audio' | 'speech' | 'fetch' | 'idb-write' | 'idb-read' | 'layout';
+export type ProbeName = 'audio' | 'speech' | 'fetch' | 'idb-write' | 'idb-read' | 'layout' | 'playback' | 'rates';
 
 export type PageToFrame =
   | {
@@ -62,7 +71,11 @@ export type PageToFrame =
   /** Jump to sentence `index` and play from there, or wait there when `play` is false. */
   | { type: 'seek'; index: number; play: boolean }
   | { type: 'pause' }
-  | { type: 'stop' }
+  /**
+   * The pointer is on the page, outside the player. Chromium doesn't always
+   * tell an extension frame that the pointer left it.
+   */
+  | { type: 'pointer-away' }
   | { type: 'probe'; name: ProbeName; arg?: string };
 
 export type PlayerState = 'idle' | 'playing' | 'paused' | 'ended' | 'error';
@@ -90,6 +103,12 @@ export type FrameToPage =
   | { type: 'word-boundary'; index: number; charIndex: number; charLength: number }
   | { type: 'ended' }
   | { type: 'error'; code: PlayerErrorCode; message: string }
+  /**
+   * The size the iframe should have, in CSS px, anchored at the bottom
+   * right. `expanded` is true while the bar shows its side controls, so the
+   * host can fit its backdrop to what is visible.
+   */
+  | { type: 'resize'; width: number; height: number; expanded: boolean }
   | { type: 'probe-result'; name: ProbeName; result: string };
 
 const DRIVERS: readonly string[] = ['webspeech', 'timer'] satisfies DriverName[];
@@ -100,6 +119,8 @@ const PROBES: readonly string[] = [
   'idb-write',
   'idb-read',
   'layout',
+  'playback',
+  'rates',
 ] satisfies ProbeName[];
 const STATES: readonly string[] = [
   'idle',
@@ -135,6 +156,10 @@ function isIndex(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
+function isWithin(value: unknown, min: number, max: number): value is number {
+  return Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+}
+
 function isShortString(value: unknown, max = MAX_TEXT_FIELD): value is string {
   return typeof value === 'string' && value.length <= max;
 }
@@ -157,7 +182,7 @@ export function parsePageToFrame(data: unknown): PageToFrame | null {
   switch (m.type) {
     case 'play':
     case 'pause':
-    case 'stop':
+    case 'pointer-away':
       return { type: m.type };
     case 'seek':
       return isIndex(m.index) && m.index < MAX_SENTENCES && typeof m.play === 'boolean'
@@ -216,6 +241,12 @@ export function parseFrameToPage(data: unknown): FrameToPage | null {
     case 'error':
       return typeof m.code === 'string' && ERROR_CODES.includes(m.code) && isShortString(m.message)
         ? { type: 'error', code: m.code as PlayerErrorCode, message: m.message }
+        : null;
+    case 'resize':
+      return isWithin(m.width, PLAYER_SIZE.width, MAX_FRAME_SIZE.width) &&
+        isWithin(m.height, PLAYER_SIZE.height, MAX_FRAME_SIZE.height) &&
+        typeof m.expanded === 'boolean'
+        ? { type: 'resize', width: m.width, height: m.height, expanded: m.expanded }
         : null;
     case 'probe-result':
       return typeof m.name === 'string' && PROBES.includes(m.name) && isShortString(m.result, 20_000)

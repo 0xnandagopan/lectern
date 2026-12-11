@@ -6,7 +6,7 @@ import { getApiKey, loadSettings, removeApiKey, saveSettings, setApiKey } from '
 
 const page = mountOptionsPage(document, {
   loadSettings,
-  saveSettings: (settings) => saveSettings(settings),
+  saveSettings: (changes) => saveSettings(changes),
   getApiKey: () => getApiKey('elevenlabs'),
   setApiKey: (key) => setApiKey('elevenlabs', key),
   removeApiKey: () => removeApiKey('elevenlabs'),

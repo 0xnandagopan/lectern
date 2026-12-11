@@ -115,6 +115,50 @@ describe('mountPlayerFrame (content side)', () => {
     expect(document.querySelector(PLAYER_HOST_TAG)).toBeNull();
   });
 
+  it('sizes the host from valid resize messages and keeps them from onEvent', async () => {
+    const frame = fakeFrame();
+    const events: unknown[] = [];
+    const mounted = mountPlayerFrame(document, {
+      playerUrl: `${EXT_ORIGIN}/player.html`,
+      frameOrigins: [EXT_ORIGIN],
+      onEvent: (m) => events.push(m),
+    });
+    frame.hello(EXT_ORIGIN);
+    const player = await mounted;
+    const host = document.querySelector<HTMLElement>(PLAYER_HOST_TAG)!;
+    expect([host.style.width, host.style.height]).toEqual(['185px', '80px']);
+    expect([host.style.right, host.style.bottom]).toEqual(['32px', '24px']);
+
+    frame.port()!.postMessage({ type: 'resize', width: 203, height: 189, expanded: true });
+    await vi.waitFor(() => expect([host.style.width, host.style.height]).toEqual(['203px', '189px']));
+    // Past the largest frame: ignored.
+    frame.port()!.postMessage({ type: 'resize', width: 4000, height: 4000, expanded: true });
+    frame.port()!.postMessage({ type: 'resize', width: 185, height: 80, expanded: false });
+    await vi.waitFor(() => expect([host.style.width, host.style.height]).toEqual(['185px', '80px']));
+    expect(events).toEqual([]);
+    player.remove();
+  });
+
+  it('tells an expanded player only about trusted pointer moves on the page', async () => {
+    const frame = fakeFrame();
+    const mounted = mountPlayerFrame(document, {
+      playerUrl: `${EXT_ORIGIN}/player.html`,
+      frameOrigins: [EXT_ORIGIN],
+      onEvent: () => {},
+    });
+    frame.hello(EXT_ORIGIN);
+    const player = await mounted;
+    const received: unknown[] = [];
+    frame.port()!.onmessage = (event) => received.push(event.data);
+    frame.port()!.postMessage({ type: 'resize', width: 185, height: 80, expanded: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // A script on the page can only make untrusted events.
+    document.body.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(received).toEqual([]);
+    player.remove();
+  });
+
   it('gives up and removes the frame when no hello arrives', async () => {
     await expect(
       mountPlayerFrame(document, {

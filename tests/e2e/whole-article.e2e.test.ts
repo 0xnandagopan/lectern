@@ -268,8 +268,10 @@ describe.each(Object.keys(BUILDS) as BrowserName[])('%s whole article', (browser
 
     if (afterSeek.state === 'error') {
       // Play, clicked inside the frame, starts from the clicked sentence.
+      // Chromium's headless speech fails again within a few ms, too fast to
+      // catch `playing`, so clear the state and wait for the frame to set it.
+      await page.evaluate((name) => document.documentElement.removeAttribute(name), ATTR.state);
       await clickInFrame(page, 'play');
-      await waitForAttr(page, ATTR.state, 'playing');
       await page.waitForSelector(`html[${ATTR.state}="error"], html[${E2E_ATTR.started}]`, 15_000);
     }
     await screenshot(page, 'seek-before-play');

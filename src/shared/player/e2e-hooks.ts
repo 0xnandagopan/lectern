@@ -47,12 +47,16 @@ export function installE2eHooks(doc: Document, session: PageSession, onToolbarCl
   reportRects();
   root.setAttribute(E2E_ATTR.spans, JSON.stringify(session.spans.map((span) => span.text)));
   const started: number[] = [];
+  const startedMs: number[] = [];
+  let loadedAt = performance.now();
 
   session.onEvent = (message) => {
     if (message.type === 'sentence-start') {
       reportRects();
       started.push(message.index);
+      startedMs.push(Math.round(performance.now() - loadedAt));
       root.setAttribute(E2E_ATTR.started, JSON.stringify(started));
+      root.setAttribute(E2E_ATTR.startedMs, JSON.stringify(startedMs));
     }
     // A pause can follow a scroll, so the rects are measured again.
     if (message.type === 'state') reportRects();
@@ -84,7 +88,10 @@ export function installE2eHooks(doc: Document, session: PageSession, onToolbarCl
     switch (command.cmd) {
       case 'load':
         started.length = 0;
+        startedMs.length = 0;
+        loadedAt = performance.now();
         root.removeAttribute(E2E_ATTR.started);
+        root.removeAttribute(E2E_ATTR.startedMs);
         session.load(command.driver, command.msPerChar);
         break;
       case 'frame': {

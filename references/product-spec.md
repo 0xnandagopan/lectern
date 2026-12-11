@@ -78,7 +78,7 @@ Lectern is a browser extension for Chrome and Firefox. It turns any long-form we
 | Extraction | Read selection / "Read from here" | Context menu + shortcut |
 | Extraction | What gets read | **Headings: read** (with a short pause). **Figure captions: optional** (setting, off by default). **Image alt text: never read** |
 | Extraction | Skip / announce non-prose | Code blocks and tables: skip, or say "Code block skipped" (setting) |
-| Playback | Floating mini-player | Play/pause, ±1 sentence, ±1 paragraph (long-press), speed 0.75–2.5×, progress bar, time remaining, close |
+| Playback | Floating mini-player | Play/pause, ±1 sentence, ±1 paragraph (long-press), speed 0.25–2× (0.5–2× with the browser voice), progress bar, time remaining, close |
 | Playback | Prefetch and streaming | First chunk streams immediately; next chunk is fetched while current plays |
 | Follow-along | Sentence highlight | **On by default.** Soft background highlight |
 | Follow-along | Word highlight | **Off by default**, with a one-click toggle in the player (remembered). Uses provider timestamps where available, estimated timings otherwise (see [architecture.md §5](architecture.md#5-sync-engine-word-level-follow-along)) |
@@ -162,6 +162,7 @@ Voice picker → select → the current sentence restarts in the new voice. Alre
 - Rendered in a Shadow DOM so page CSS can't affect it and it can't affect the page.
 - Follows system light/dark mode, and has a high-contrast option.
 - Collapses to a pill showing only play/pause and progress.
+- M1 ships a smaller player from the Figma design: a 185×80 bar that shows only Play/Pause until the pointer or keyboard focus reaches it, then the speed menu button and the settings button. There is no Stop: Play resumes where reading paused. Errors show in a small bubble above the bar.
 
 ## 8. Non-functional requirements
 

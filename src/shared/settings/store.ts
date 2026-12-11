@@ -19,6 +19,7 @@ import {
   parseSettings,
   type KeyedProviderId,
   type Settings,
+  type SettingsChanges,
 } from './settings';
 
 export const SETTINGS_KEY = 'settings';
@@ -40,9 +41,13 @@ export async function loadSettings(area: LocalArea = local()): Promise<Settings>
   return stored[SETTINGS_KEY] === undefined ? structuredClone(DEFAULT_SETTINGS) : parseSettings(stored[SETTINGS_KEY]);
 }
 
-/** Validates, stores and returns what was stored. */
-export async function saveSettings(settings: Settings, area: LocalArea = local()): Promise<Settings> {
-  const clean = parseSettings(settings);
+/**
+ * Merges `changes` into the stored settings, validates the result, stores it
+ * and returns it. Callers pass only the fields they own: the options page
+ * doesn't touch the speed the player saved, and the player saves only speed.
+ */
+export async function saveSettings(changes: SettingsChanges, area: LocalArea = local()): Promise<Settings> {
+  const clean = parseSettings({ ...(await loadSettings(area)), ...changes });
   await area.set({ [SETTINGS_KEY]: clean });
   return clean;
 }

@@ -1,6 +1,7 @@
 import { registerFrameNonce } from './frame-trust';
 import {
   CONNECT_TYPE,
+  PLAYER_SIZE,
   PROTOCOL_VERSION,
   isHello,
   parseFrameToPage,
@@ -13,8 +14,55 @@ import {
 export const PLAYER_HOST_TAG = 'lectern-player';
 
 const CONNECT_TIMEOUT_MS = 10_000;
-const FRAME_WIDTH_PX = 360;
-const FRAME_HEIGHT_PX = 64;
+/** From the design: the player sits 32px from the right and 24px from the bottom. */
+const RIGHT_PX = 32;
+const BOTTOM_PX = 24;
+
+/**
+ * The design is white controls on nothing, over a dark page. On a light page
+ * they would vanish, so a dark, blurred backdrop sits behind them. It is
+ * drawn here, in the page, because a backdrop-filter inside the
+ * cross-origin frame can't see the page's pixels. On a dark page it blends
+ * in. It hugs the play control while the bar is collapsed and grows to the
+ * whole bar when the frame reports it expanded, with the design's GENTLE
+ * timing. The play control is 64px square, 60px from the bar's right edge
+ * and 8px from its bottom.
+ */
+const SHADOW_CSS = `
+  .backdrop {
+    position: absolute;
+    right: 60px;
+    bottom: 8px;
+    width: 64px;
+    height: 64px;
+    border-radius: 32px;
+    background: rgba(17, 17, 17, 0.62);
+    backdrop-filter: blur(12px);
+    pointer-events: none;
+    transition-property: right, bottom, width, height, border-radius;
+    transition-duration: 1.02s;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .backdrop[data-expanded] {
+    right: 0;
+    bottom: 0;
+    width: ${PLAYER_SIZE.width}px;
+    height: ${PLAYER_SIZE.height}px;
+    border-radius: 8px;
+  }
+  iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    color-scheme: normal;
+    background: transparent;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .backdrop { transition: none; }
+  }
+`;
 
 export interface PlayerFrame {
   /** Origin the frame said hello from, e.g. `chrome-extension://<id>`. */
@@ -63,30 +111,32 @@ export function mountPlayerFrame(doc: Document, options: MountOptions): Promise<
   const allowedOrigins = new Set(options.frameOrigins);
 
   const host = doc.createElement(PLAYER_HOST_TAG);
-  host.setAttribute(
-    'style',
-    [
-      'all: initial',
-      'position: fixed',
-      'right: 16px',
-      'bottom: 16px',
-      `width: ${FRAME_WIDTH_PX}px`,
-      `height: ${FRAME_HEIGHT_PX}px`,
-      'z-index: 2147483647',
-      'display: block',
-    ].join(';'),
-  );
+  const place = (width: number, height: number) =>
+    host.setAttribute(
+      'style',
+      [
+        'all: initial',
+        'position: fixed',
+        `right: ${RIGHT_PX}px`,
+        `bottom: ${BOTTOM_PX}px`,
+        `width: ${width}px`,
+        `height: ${height}px`,
+        'z-index: 2147483647',
+        'display: block',
+      ].join(';'),
+    );
+  place(PLAYER_SIZE.width, PLAYER_SIZE.height);
   const shadow = host.attachShadow({ mode: 'closed' });
+  const style = doc.createElement('style');
+  style.textContent = SHADOW_CSS;
+  const backdrop = doc.createElement('div');
+  backdrop.className = 'backdrop';
+  shadow.append(style, backdrop);
   const iframe = doc.createElement('iframe');
   iframe.title = 'Lectern player';
   // Lets the frame use the page's autoplay permission when the user has
   // already interacted with the page.
   iframe.allow = 'autoplay';
-  iframe.setAttribute(
-    'style',
-    'border: 0; width: 100%; height: 100%; border-radius: 12px; color-scheme: normal; ' +
-      'box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25); background: transparent;',
-  );
   // The frame asks about its nonce once it connects, so register first.
   // If that fails, the frame still works, with the browser voice only.
   void (options.registerNonce ?? registerFrameNonce)(nonce)
@@ -118,6 +168,14 @@ export function mountPlayerFrame(doc: Document, options: MountOptions): Promise<
       reject(new Error('player frame did not answer'));
     }, options.timeoutMs ?? CONNECT_TIMEOUT_MS);
 
+    // Chromium doesn't always tell the frame that the pointer left it, but
+    // the page sees the pointer move over its own elements. Only an expanded
+    // player needs to know. Pages can't forge trusted events.
+    const onPageMouseMove = (event: MouseEvent) => {
+      if (!event.isTrusted || event.target === host || !backdrop.hasAttribute('data-expanded')) return;
+      port.postMessage({ type: 'pointer-away' } satisfies PageToFrame);
+    };
+
     port.onmessage = (event: MessageEvent) => {
       const message = parseFrameToPage(event.data);
       if (!message) return;
@@ -125,14 +183,23 @@ export function mountPlayerFrame(doc: Document, options: MountOptions): Promise<
         if (message.type !== 'ready') return;
         connected = true;
         clearTimeout(timer);
+        doc.addEventListener('mousemove', onPageMouseMove, true);
         resolve({
           origin,
           send: (m) => port.postMessage(m),
           remove: () => {
+            doc.removeEventListener('mousemove', onPageMouseMove, true);
             port.close();
             host.remove();
           },
         });
+        return;
+      }
+      if (message.type === 'resize') {
+        // The frame grows upward and leftward for its menu or a message,
+        // within the bounds protocol.ts enforces, and shrinks back after.
+        place(message.width, message.height);
+        backdrop.toggleAttribute('data-expanded', message.expanded);
         return;
       }
       options.onEvent(message);

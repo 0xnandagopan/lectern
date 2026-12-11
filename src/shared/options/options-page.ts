@@ -16,11 +16,13 @@ import {
   redactSecret,
   type ProviderId,
   type Settings,
+  type SettingsChanges,
 } from '../settings/settings';
 
 export interface OptionsDeps {
   loadSettings(): Promise<Settings>;
-  saveSettings(settings: Settings): Promise<Settings>;
+  /** Merges the fields the page edits into the stored settings. */
+  saveSettings(changes: SettingsChanges): Promise<Settings>;
   getApiKey(): Promise<string | null>;
   setApiKey(key: string): Promise<void>;
   removeApiKey(): Promise<void>;
@@ -333,7 +335,6 @@ export function mountOptionsPage(doc: Document, deps: OptionsDeps): OptionsPage 
         showKeyState();
       }
       saved = await deps.saveSettings({
-        version: 1,
         provider: chosen,
         elevenlabs: { voiceId: voiceSelect.value, modelId: modelSelect.value },
         webspeech: { voiceURI: webspeechVoice.value || null },

@@ -95,7 +95,7 @@
 - **Seamless join:** start the next chunk's element on the `ended` event, or slightly before it by scheduling against `currentTime` near the end, to stay under 150 ms (NFR-2). If gaps are audible on some providers, switch to WebAudio (`AudioBufferSourceNode` scheduled on one `AudioContext` clock, time-stretch only at 1×). This is a spike decision.
 - **Raw PCM providers** (per the docs, M0: Gemini streams 24 kHz 16-bit mono PCM and returns WAV for unary calls; Cartesia SSE and WebSocket return only raw PCM): wrap it in a WAV header in memory and treat it as a regular blob.
 - **Speed:** use `audio.playbackRate`. Timings are in media time, so the sync engine reads `currentTime` and doesn't need to rescale.
-- **Web Speech driver:** calls `speechSynthesis.speak()` per sentence, uses `boundary` events (`charIndex`, `charLength`) as word timings, and falls back to estimation if no events fire. Speed is set through `utterance.rate`.
+- **Web Speech driver:** calls `speechSynthesis.speak()` per sentence, uses `boundary` events (`charIndex`, `charLength`) as word timings, and falls back to estimation if no events fire. Speed is set through `utterance.rate`, which engines clamp, so the browser voice offers fewer speeds ([spike findings](spike-findings.md#m1-reading-speed-per-voice)).
 - **Autoplay policy ⚠︎:** the frame is created after a toolbar click, which may not count as a user gesture inside the frame. If playback is blocked, the first play requires one click on the mini-player's Play button. Later playback in the session is allowed. Verify in M0 on both browsers.
 
 ## 5. Sync engine: word-level follow-along
@@ -173,6 +173,8 @@ The player frame owns the clock. It does a binary search on `audio.currentTime` 
 | Player frame / Options ↔ Background | `runtime.sendMessage` | Settings reads and writes (usage updates post-v1) |
 
 Page scripts can see the frame element but **can't read** extension-origin content. Every message on the port is checked against an expected schema. The content script never accepts page `postMessage`s.
+
+The player frame is 185×80 px, 32 px from the right and 24 px from the bottom. To show its speed menu or a message above the bar, it sends `resize` with the size it needs, and the content script grows the host up and to the left, never past 220×240 px, then shrinks it back. `resize` also says whether the bar is expanded, so the content script can draw a blurred dark backdrop behind it in the shadow root, which keeps the white controls readable on light pages. Chromium doesn't always tell an extension frame that the pointer left it, so the content script sends `pointer-away` when a trusted `mousemove` lands on the page while the bar is expanded.
 
 ## 8. Permissions
 
