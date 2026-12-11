@@ -531,6 +531,40 @@ describe('options page: built-in voice', () => {
     expect($<HTMLButtonElement>('test-local').disabled).toBe(true);
   });
 
+  it('makes the next sample with the new model after a download here or in another tab', async () => {
+    const fixture = makeDeps({ localRecord: INSTALLED });
+    await mount(fixture);
+    $<HTMLButtonElement>('test-local').click();
+    await settle();
+    expect(fixture.local.deps.createClient).toHaveBeenCalledTimes(1);
+
+    // Another tab replaced Compact with Full: the playing sample stops and the old worker goes.
+    fixture.local.state.record = { ...INSTALLED, variant: 'full', bytes: 267_000_000, installedAt: 2 } as InstallRecord;
+    fixture.local.state.installChanged!();
+    await settle();
+    expect(fixture.audio.pause).toHaveBeenCalled();
+    expect(fixture.local.client.dispose).toHaveBeenCalledTimes(1);
+    $<HTMLButtonElement>('test-local').click();
+    await settle();
+    expect(fixture.local.deps.createClient).toHaveBeenCalledTimes(2);
+
+    // The same happens when this tab downloads again.
+    $<HTMLInputElement>('local-accept').click();
+    $<HTMLButtonElement>('local-download').click();
+    await settle();
+    fixture.local.state.download!.finish();
+    await settle();
+    expect(fixture.local.client.dispose).toHaveBeenCalledTimes(2);
+    $<HTMLButtonElement>('test-local').click();
+    await settle();
+    expect(fixture.local.deps.createClient).toHaveBeenCalledTimes(3);
+
+    // A change event that leaves the install as it was keeps the worker.
+    fixture.local.state.installChanged!();
+    await settle();
+    expect(fixture.local.client.dispose).toHaveBeenCalledTimes(2);
+  });
+
   it('checks the install again before saving the built-in voice', async () => {
     const fixture = makeDeps({ localRecord: INSTALLED });
     await mount(fixture);

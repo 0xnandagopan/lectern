@@ -156,8 +156,20 @@ export function mountLocalVoiceSection(
     sample = null;
   };
 
+  /** Stops the sample and lets the worker go, so the next test loads what is installed now. */
+  const dropClient = () => {
+    stopSample();
+    client?.dispose();
+    client = null;
+  };
+
+  const setRecord = (next: InstallRecord | null) => {
+    if (next?.variant !== record?.variant || next?.installedAt !== record?.installedAt) dropClient();
+    record = next;
+  };
+
   const refresh = async () => {
-    record = await deps.getInstallRecord();
+    setRecord(await deps.getInstallRecord());
     render();
     return record !== null;
   };
@@ -180,7 +192,7 @@ export function mountLocalVoiceSection(
     render();
     say(`Downloading from ${MODEL_SOURCE.host}…`);
     try {
-      record = await deps.download(id, {
+      const installed = await deps.download(id, {
         signal: controller.signal,
         onProgress: ({ loaded, total }) => {
           progress.max = total;
@@ -188,6 +200,7 @@ export function mountLocalVoiceSection(
           say(`Downloading from ${MODEL_SOURCE.host}: ${formatSize(loaded)} of ${formatSize(total)}.`);
         },
       });
+      setRecord(installed);
       say('Downloaded and checked. Choose "Built-in voice" above and Save to read with it.', 'ok');
     } catch (error) {
       if (controller.signal.aborted) say('Download cancelled. Nothing was kept.');
@@ -202,9 +215,7 @@ export function mountLocalVoiceSection(
   cancelButton.addEventListener('click', () => downloading?.abort());
 
   deleteButton.addEventListener('click', async () => {
-    stopSample();
-    client?.dispose();
-    client = null;
+    dropClient();
     try {
       await deps.deleteModel();
       record = null;
